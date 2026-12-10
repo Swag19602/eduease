@@ -10,7 +10,7 @@ export function newExam({ subject, topic, level, bank, settings, setupMs, sample
     title: title || subject,
     subject, topic, level, createdAt: Date.now(), setupMs: setupMs ?? null,
     concepts: bank.concepts, questions: bank.questions,
-    settings: { perStudent: 1, followupsMax: 4, seconds: 90, invigilator: true, ...(settings || {}) },
+    settings: { perStudent: 1, followupsMax: 3, seconds: 90, invigilator: true, ...(settings || {}) },
     status: "live",
   };
 }

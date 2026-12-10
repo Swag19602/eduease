@@ -56,7 +56,7 @@ export default function Home() {
           <div className="grid3">
             {[
               ["1", "Set up in minutes", "Paste a topic. The AI maps the concepts and drafts questions, variants and rubrics. You edit and approve.", "#/new", "Set up an exam"],
-              ["2", "Sit with an AI invigilator", "Each student gets a different paper. The camera checks run on their device. After each answer, one to four follow-ups test whether they understand it.", null, "Try it as a student"],
+              ["2", "Sit with an AI invigilator", "Each student gets a different paper. The camera checks run on their device. After each answer, one to three follow-ups test whether they understand it.", null, "Try it as a student"],
               ["3", "Review the evidence", "Written and verified scores, two AI judges, the transcript and integrity events side by side. Faculty approve or override.", "#/review", "Open the dashboard"],
             ].map(([n, t, b, href, cta]) => (
               <div key={n} className="card pad" style={{ display: "flex", flexDirection: "column" }}>

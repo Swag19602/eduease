@@ -10,7 +10,7 @@ import { fmtMs, go, useNow } from "../lib/util.js";
 export default function Setup() {
   const started = useRef(Date.now());
   const [step, setStep] = useState(1);
-  const [f, setF] = useState({ subject: "", level: "", topic: "", nQuestions: 3, nVariants: 3, followupsMax: 4, seconds: 90, invigilator: true });
+  const [f, setF] = useState({ subject: "", level: "", topic: "", nQuestions: 3, nVariants: 3, followupsMax: 3, seconds: 90, invigilator: true });
   const [busy, setBusy] = useState(false);
   const [genAt, setGenAt] = useState(0);
   const [genMs, setGenMs] = useState(0);
@@ -73,7 +73,7 @@ export default function Setup() {
           <div className="grid3" style={{ marginTop: 12 }}>
             <Choice label="Questions in the bank" value={f.nQuestions} options={[2, 3, 4]} onPick={(v) => setF({ ...f, nQuestions: v })} />
             <Choice label="Variants per question" value={f.nVariants} options={[2, 3, 4]} onPick={(v) => setF({ ...f, nVariants: v })} />
-            <Choice label="Most follow-ups per answer" value={f.followupsMax} options={[2, 3, 4, 5]} onPick={(v) => setF({ ...f, followupsMax: v })} />
+            <Choice label="Most follow-ups per answer" value={f.followupsMax} options={[2, 3, 4]} onPick={(v) => setF({ ...f, followupsMax: v })} />
             <Choice label="Seconds per follow-up" value={f.seconds} options={[60, 90, 120]} onPick={(v) => setF({ ...f, seconds: v })} />
             <Choice label="AI invigilator" value={f.invigilator ? "On" : "Off"} options={["On", "Off"]} onPick={(v) => setF({ ...f, invigilator: v === "On" })} />
           </div>
