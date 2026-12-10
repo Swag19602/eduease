@@ -174,3 +174,4 @@ td.r, th.r { text-align: right; }
   .paper::before { left: 32px; }
   .card.pad { padding: 18px; }
 }
+td .chip { max-width: 230px; }
