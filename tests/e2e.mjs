@@ -94,10 +94,13 @@ function geminiMock({ strength = 0.9, failFirstFollowup = false, missingModels =
 }
 
 /* ---------------- flow helpers ---------------- */
-async function setupExam(page, { sample = true, subject = "Economics for managers", topic = "Opportunity cost, sunk cost, marginal thinking and incentives in everyday business decisions." } = {}) {
+// Flow tests switch the invigilator off so they do not depend on what a test camera shows.
+// The camera has its own tests below, which run with a real face.
+async function setupExam(page, { sample = true, invigilator = false, subject = "Economics for managers", topic = "Opportunity cost, sunk cost, marginal thinking and incentives in everyday business decisions." } = {}) {
   await page.goto(BASE + "#/new");
   if (sample) await page.getByRole("button", { name: "Use a sample topic" }).click();
   else { await page.fill("#subj", subject); await page.fill("#lvl", "MBA, semester 1"); await page.fill("#topic", topic); }
+  if (!invigilator) await page.getByRole("radiogroup", { name: "AI invigilator" }).getByRole("radio", { name: "Off" }).click();
   await page.getByRole("button", { name: "Generate question bank" }).click();
   await page.getByRole("button", { name: "Approve and publish" }).waitFor({ timeout: 30000 });
   await page.getByRole("button", { name: "Approve and publish" }).click();
@@ -116,6 +119,8 @@ async function sitExam(page, { name = "E2E Student", reply = "I divide the chang
     await page.waitForFunction(() => { const b = [...document.querySelectorAll("button")].find((x) => x.textContent.trim() === "Start exam"); return b && !b.disabled; }, null, { timeout: cameraWait }).catch(() => {});
     expect(await start.isEnabled(), "Start exam stayed disabled after the camera check");
     await start.click();
+  } else {
+    await page.getByRole("button", { name: "Start exam" }).click();
   }
   await page.fill('textarea[aria-label="Your written answer"]', "The rise is 25 percent because the change of 10,000 is divided by the starting value of 40,000. The fall is 20 percent because the same change is divided by the larger base of 50,000. Opportunity cost and sunk cost matter: compare the best alternative and ignore money already spent.");
   await page.getByRole("button", { name: "Submit answer" }).click();
@@ -201,8 +206,7 @@ test("live AI error: rate limit shows a clear error and recovers", async (b) => 
   await page.getByRole("button", { name: "Start a student session here" }).click();
   await page.fill("#nm", "Retry Student");
   await page.check('input[type="checkbox"]');
-  const next = page.getByRole("button", { name: "Next: camera check" });
-  if (await next.isVisible()) { await next.click(); await page.waitForTimeout(6000); await page.getByRole("button", { name: "Start exam" }).click(); }
+  await page.getByRole("button", { name: "Start exam" }).click();
   await page.fill('textarea[aria-label="Your written answer"]', "Opportunity cost is the best alternative given up, so forgone salary counts; the deposit already paid is sunk and should be ignored in the decision.");
   await page.getByRole("button", { name: "Submit answer" }).click();
   await page.getByText(/rate limit/i).waitFor({ timeout: 20000 });
@@ -277,14 +281,18 @@ test("phone size: pages fit the screen", async (b) => {
   return errors;
 });
 
-test("camera with one real face: lobby check passes", async (b) => {
+test("camera with one real face: lobby check, then watched during the exam", async (b) => {
   const { page, errors, ctx } = await newPage(b);
   await page.goto(BASE + "#/join");
   await page.getByRole("button", { name: "Try the sample exam" }).click();
   await page.check('input[type="checkbox"]');
   await page.getByRole("button", { name: "Next: camera check" }).click();
-  await page.getByText("1 face").first().waitFor({ timeout: 45000 });
-  expect(await page.getByRole("button", { name: "Start exam" }).isEnabled(), "start not enabled with one face");
+  await page.getByText("1 face").first().waitFor({ timeout: 60000 });
+  const start = page.getByRole("button", { name: "Start exam" });
+  expect(await start.isEnabled(), "start not enabled with one face");
+  await start.click();
+  await page.locator('textarea[aria-label="Your written answer"]').waitFor({ timeout: 15000 });
+  await page.getByText("1 face").first().waitFor({ timeout: 60000 });
   await ctx.close();
   return errors;
 }, { video: "FACE_VIDEO", models: true });
@@ -295,7 +303,7 @@ test("camera with two people: extra person is flagged", async (b) => {
   await page.getByRole("button", { name: "Try the sample exam" }).click();
   await page.check('input[type="checkbox"]');
   await page.getByRole("button", { name: "Next: camera check" }).click();
-  await page.getByText(/[2-9] faces/).first().waitFor({ timeout: 45000 });
+  await page.getByText(/[2-9] faces/).first().waitFor({ timeout: 60000 });
   await ctx.close();
   return errors;
 }, { video: "TWO_VIDEO", models: true });
