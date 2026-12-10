@@ -9,14 +9,16 @@ const REMOTE = {
 const LOCAL = { face: "models/blaze_face_short_range.tflite", object: "models/efficientdet_lite0.tflite" };
 
 let shared = null; // models are loaded once per page
+let source = "";
 async function modelPath(kind) {
   const local = new URL(LOCAL[kind], document.baseURI).href;
   try {
     const r = await fetch(local, { method: "HEAD" });
     const len = Number(r.headers.get("content-length") || 0);
     const type = r.headers.get("content-type") || "";
-    if (r.ok && !/text\/html/.test(type) && (len === 0 || len > 10000)) return local;
+    if (r.ok && !/text\/html/.test(type) && (len === 0 || len > 10000)) { source = "this site"; return local; }
   } catch {}
+  source = "Google's model storage";
   return REMOTE[kind];
 }
 async function create(kind, vision, delegate) {
@@ -34,6 +36,21 @@ export async function loadModels() {
     return { face, object };
   })();
   try { return await shared; } catch (e) { shared = null; throw e; }
+}
+
+// Loads the models and runs both detectors on a blank test frame. No camera is used.
+export async function selfTest() {
+  const t = performance.now();
+  const m = await loadModels();
+  const loadMs = performance.now() - t;
+  const c = document.createElement("canvas");
+  c.width = 320; c.height = 240;
+  const g = c.getContext("2d");
+  g.fillStyle = "#808080"; g.fillRect(0, 0, 320, 240);
+  const ts = performance.now();
+  const faces = m.face.detectForVideo(c, ts).detections.length;
+  const phones = m.object.detectForVideo(c, ts + 1).detections.length;
+  return { loadMs, faces, phones, source: source || "cache" };
 }
 
 export const EVENT_LABEL = {

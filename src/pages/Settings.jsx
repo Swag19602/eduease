@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { Confirm, Spinner } from "../components/ui.jsx";
 import { testKey } from "../lib/ai.js";
+import { selfTest } from "../lib/invigilator.js";
 import { db, getKey, getSettings, setKey, setSettings, useDB } from "../lib/store.js";
 import { addSampleCohort, addSampleExam } from "../lib/seed.js";
 import { download } from "../lib/util.js";
@@ -68,6 +69,8 @@ export default function Settings() {
         <div className="note small" style={{ marginTop: 14 }}>For the stand: in Google Cloud, restrict this key to your site's address and set a low quota, so a copied key is useless elsewhere.</div>
       </div>
 
+      <InvigilatorCheck />
+
       <div className="card pad" style={{ marginTop: 16 }}>
         <h3>Demo behaviour</h3>
         <div className="stack" style={{ marginTop: 12 }}>
@@ -93,6 +96,27 @@ export default function Settings() {
         {msg && <p className="small" style={{ marginTop: 10, color: "#1F7A57" }}>{msg}</p>}
       </div>
       <Confirm open={confirm === "clear"} danger title="Clear all exams and results?" body="This deletes every exam and session stored in this browser. Export a backup first if you need them. The Gemini key stays." yes="Clear everything" onNo={() => setConfirm("")} onYes={() => { db.clearAll(); setConfirm(""); setMsg("Cleared."); }} />
+    </div>
+  );
+}
+
+function InvigilatorCheck() {
+  const [r, setR] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const run = async () => {
+    setBusy(true); setR(null);
+    try { const x = await selfTest(); setR({ ok: true, text: `Detection models loaded in ${(x.loadMs / 1000).toFixed(1)} s from ${x.source}. Face and phone detectors ran on a blank test frame (${x.faces} faces, ${x.phones} phones, as expected).` }); }
+    catch (e) { setR({ ok: false, text: "The detection models did not load: " + (e?.message || String(e)).slice(0, 160) }); }
+    setBusy(false);
+  };
+  return (
+    <div className="card pad" style={{ marginTop: 16 }}>
+      <h3>AI invigilator check</h3>
+      <p className="small muted" style={{ marginTop: 6 }}>Loads the on-device face and phone detectors and runs them once on a blank test image. The camera is not used.</p>
+      <div className="row" style={{ marginTop: 14 }}>
+        <button className="btn ghost" onClick={run} disabled={busy} id="invcheck">{busy ? <><Spinner dark /> Checking…</> : "Check on-device detection"}</button>
+      </div>
+      {r && <div className={"note " + (r.ok ? "green" : "red")} style={{ marginTop: 12 }} id="invresult"><b>{r.text}</b></div>}
     </div>
   );
 }
