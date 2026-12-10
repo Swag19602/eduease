@@ -37,7 +37,7 @@ jobs:
           mkdir -p /tmp/media
           curl -fsSL -o /tmp/media/face.jpg https://raw.githubusercontent.com/opencv/opencv/4.x/samples/data/lena.jpg
           ffmpeg -loglevel error -y -loop 1 -i /tmp/media/face.jpg -t 3 -r 10 -vf "scale=-2:480,pad=640:480:(ow-iw)/2:0,format=yuv420p" /tmp/media/one_face.y4m
-          ffmpeg -loglevel error -y -loop 1 -i /tmp/media/face.jpg -t 3 -r 10 -filter_complex "[0]scale=320:320,split[a][b];[a][b]hstack,pad=640:480:0:80,format=yuv420p" /tmp/media/two_people.y4m
+          ffmpeg -loglevel error -y -loop 1 -i /tmp/media/face.jpg -t 3 -r 10 -filter_complex "[0]crop=240:300:160:140,scale=316:395,split[a][b];[a][b]hstack,pad=640:480:4:42,format=yuv420p" /tmp/media/two_people.y4m
       - run: npx playwright install --with-deps chromium
       - run: npm run build
       - name: End-to-end tests

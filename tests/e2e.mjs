@@ -303,7 +303,8 @@ test("camera with two people: extra person is flagged", async (b) => {
   await page.getByRole("button", { name: "Try the sample exam" }).click();
   await page.check('input[type="checkbox"]');
   await page.getByRole("button", { name: "Next: camera check" }).click();
-  await page.getByText(/[2-9] faces/).first().waitFor({ timeout: 60000 });
+  try { await page.getByText(/[2-9] faces/).first().waitFor({ timeout: 60000 }); }
+  catch (e) { throw new Error("camera panel showed: " + (await page.locator(".card").first().innerText()).replace(/\s+/g, " ").slice(0, 200)); }
   await ctx.close();
   return errors;
 }, { video: "TWO_VIDEO", models: true });
