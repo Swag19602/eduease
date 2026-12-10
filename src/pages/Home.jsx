@@ -4,6 +4,8 @@ import { useDB } from "../lib/store.js";
 import { addSampleExam } from "../lib/seed.js";
 import { go } from "../lib/util.js";
 
+const DECK_URL = "https://drive.google.com/file/d/1NA0hJhtQutJ0lw8ft6DbxMOtUf5MuaRz/view";
+
 const DEMO = [
   { label: "Prior", p: 0.35 }, { label: "Written", p: 0.52 }, { label: "Follow-up 1", p: 0.61 },
   { label: "Follow-up 2", p: 0.78 }, { label: "Follow-up 3", p: 0.89 },
@@ -33,6 +35,7 @@ export default function Home() {
               <a className="btn amber lg" href="#/new">Set up an exam</a>
               <button className="btn lg" style={{ background: "rgba(255,255,255,.1)", color: "#fff", border: "1px solid rgba(255,255,255,.28)" }} onClick={tryIt}>Try it as a student</button>
             </div>
+            <p style={{ marginTop: 18 }}><a href={DECK_URL} target="_blank" rel="noopener" style={{ color: "#E8A33D", fontWeight: 600, textDecoration: "none" }}>Open the project deck ↗</a></p>
           </div>
           <div className="card" style={{ padding: 20, color: "var(--ink)", boxShadow: "0 30px 80px rgba(0,0,0,.35)" }}>
             <div className="spread">
@@ -96,7 +99,7 @@ export default function Home() {
           </div>
         </div>
       </section>
-      <footer className="foot"><div className="wrap">EduEase research prototype · Team EduEase, NMIMS CDOE · Not for real exams yet: results stay on this device.</div></footer>
+      <footer className="foot"><div className="wrap">EduEase research prototype · Team EduEase, NMIMS CDOE · Not for real exams yet: results stay on this device. · <a href={DECK_URL} target="_blank" rel="noopener">Project deck</a></div></footer>
     </>
   );
 }

@@ -101,7 +101,8 @@ function Runner({ s, ex }) {
         setBusy("Checking your reply…");
         const j = await judgeReply({ question: q, variantText: it.variantText, concept, followup: t, reply: t.reply, transcript: tr.slice(0, -1), written: it.written, timedOut: t.timedOut, mode: t.mode });
         let b = it.belief;
-        if (t.mode === "consistency") b = update(b, concept.id, j.consistent ? j.evidence : 0.1, j.consistent ? 0.5 : 0.9);
+        // a consistency check speaks to ownership of the whole answer, so it updates every concept a little
+        if (t.mode === "consistency") q.conceptIds.forEach((cid) => (b = update(b, cid, j.consistent ? j.evidence : 0.1, j.consistent ? 0.5 : 0.9)));
         else b = update(b, concept.id, j.evidence, j.weight);
         const p = overall(b);
         patchItem((x) => {

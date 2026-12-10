@@ -6,7 +6,7 @@
 
 export const THRESH = 0.6;
 export const STOP = 0.85;
-export const K = 4;
+export const K = 5;
 export const PRIOR = { a: 2, b: 2 };
 
 // P(m > t) for m ~ Beta(a, b), by Simpson integration of the density on [t, 1].

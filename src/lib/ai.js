@@ -58,9 +58,11 @@ async function gemini({ prompt, model, temperature = 0.4, maxTokens = 2048, sign
     throw new AIError(`Gemini returned an error (${res.status}).`, msg);
   }
   const data = await res.json();
-  const parts = data?.candidates?.[0]?.content?.parts || [];
+  const cand = data?.candidates?.[0];
+  if (cand?.finishReason === "SAFETY" || data?.promptFeedback?.blockReason) throw new AIError("Gemini declined to answer this one. Rephrase the answer or try again.");
+  const parts = cand?.content?.parts || [];
   const text = parts.filter((p) => !p.thought && typeof p.text === "string").map((p) => p.text).join("");
-  if (!text) throw new AIError("Gemini returned an empty answer. Try again.", JSON.stringify(data).slice(0, 400));
+  if (!text) throw new AIError(cand?.finishReason === "MAX_TOKENS" ? "Gemini ran out of room before answering. Try again." : "Gemini returned an empty answer. Try again.", JSON.stringify(data).slice(0, 400));
   return parseJSON(text);
 }
 
@@ -96,7 +98,7 @@ Return JSON:
    "rubric":{"full":["..."],"partial":["..."],"misconceptions":["..."]},
    "keywords":{"c1":["..."],"c2":["..."]},
    "variants":[{"id":"a","text":"..."}]}]}`;
-  const out = await gemini({ prompt, temperature: 0.7, maxTokens: 8192 });
+  const out = await gemini({ prompt, temperature: 0.7, maxTokens: 16384 });
   return cleanBank(out);
 }
 
@@ -122,7 +124,7 @@ export async function regenerateVariant({ subject, level, question, concepts }) 
   const prompt = `Write one new variant of this exam question for ${level} ${subject}. It must test the same concepts (${names}) at the same difficulty, with different numbers or a different Indian context, and be self-contained.
 Existing variants:\n${question.variants.map((v) => "- " + v.text).join("\n")}
 Return JSON: {"text":"..."}`;
-  const out = await gemini({ prompt, temperature: 0.9, maxTokens: 1024 });
+  const out = await gemini({ prompt, temperature: 0.9, maxTokens: 4096 });
   return nodash(out.text || "");
 }
 
@@ -142,7 +144,7 @@ Student's answer:
 
 For each concept give "evidence" from 0 to 1 (0 = wrong or absent, 0.5 = partly shown, 1 = clearly and correctly shown), "weight" from 0.5 to 1.5 (how informative the text is about that concept), a one-line "note" for the examiner, and a short exact "quote" from the answer that supports it ("" if none). Also give "writtenScore" from 0 to 100 for the answer as written, and a one-sentence "summary".
 Return JSON: {"perConcept":[{"conceptId":"...","evidence":0.0,"weight":1.0,"note":"...","quote":"..."}],"writtenScore":0,"summary":"..."}`;
-  const out = await gemini({ prompt, temperature: 0.2, maxTokens: 2048 });
+  const out = await gemini({ prompt, temperature: 0.2, maxTokens: 4096 });
   return {
     perConcept: cs.map((c) => {
       const x = (out.perConcept || []).find((p) => String(p.conceptId) === c.id) || {};
@@ -176,7 +178,7 @@ Known misconceptions: ${question.rubric.misconceptions.join("; ")}
 Transcript so far:\n${fmtTranscript(written, transcript)}
 This is follow-up number ${n}.
 Return JSON: {"question":"...","intent":"one line on what this probes","expected":["2 or 3 points a strong answer contains"]}`;
-  const out = await gemini({ prompt, temperature: 0.6, maxTokens: 1024 });
+  const out = await gemini({ prompt, temperature: 0.6, maxTokens: 4096 });
   return { question: nodash(out.question), intent: nodash(out.intent), expected: (out.expected || []).map(nodash) };
 }
 
@@ -194,7 +196,7 @@ Earlier transcript:\n${fmtTranscript(written, transcript)}
 Student's reply${timedOut ? " (time ran out, partial)" : ""}:
 """${reply}"""
 Return JSON: {"evidence":0.0,"weight":1.0,"consistent":true,"note":"one line for the examiner","quote":"short exact quote from the reply"}`;
-  const out = await gemini({ prompt, temperature: 0.1, maxTokens: 1024 });
+  const out = await gemini({ prompt, temperature: 0.1, maxTokens: 4096 });
   return { evidence: clamp(Number(out.evidence) || 0, 0, 1), weight: clamp(Number(out.weight) || 1, 0.5, 1.5), consistent: out.consistent !== false, note: nodash(out.note), quote: nodash(out.quote) };
 }
 
@@ -216,7 +218,7 @@ Full record:\n${fmtTranscript(written, transcript)}
 
 Give "score" from 0 to 100 for verified understanding. Give five dimension scores from 0 to 100: "understanding", "reasoning", "application", "consistency", "communication". Give "verdict": "verified", "partly" or "not_verified". Give a two-sentence "rationale" and up to 2 short exact "quotes" from the student that justify it.
 Return JSON: {"score":0,"dims":{"understanding":0,"reasoning":0,"application":0,"consistency":0,"communication":0},"verdict":"...","rationale":"...","quotes":["..."]}`;
-  const out = await gemini({ prompt, model: judge === "B" ? s.judgeModel || s.model : s.model, temperature: judge === "A" ? 0.1 : 0.3, maxTokens: 1536 });
+  const out = await gemini({ prompt, model: judge === "B" ? s.judgeModel || s.model : s.model, temperature: judge === "A" ? 0.1 : 0.3, maxTokens: 4096 });
   const d = out.dims || {};
   return {
     judge, model: judge === "B" ? s.judgeModel || s.model : s.model,
@@ -227,9 +229,19 @@ Return JSON: {"score":0,"dims":{"understanding":0,"reasoning":0,"application":0,
   };
 }
 
-export async function testKey(model) {
-  const out = await gemini({ prompt: 'Reply with JSON {"ok":true,"model":"your model name"}', model, maxTokens: 256 });
-  return out;
+// Tries the chosen model, then the others, and keeps the first that answers. Judge B gets a different working model if there is one.
+export async function testKey(models) {
+  const tried = [];
+  const ok = [];
+  for (const m of models) {
+    try { await gemini({ prompt: 'Reply with JSON {"ok":true}', model: m, maxTokens: 1024 }); ok.push(m); if (ok.length === 2) break; }
+    catch (e) {
+      tried.push(`${m}: ${e.message}`);
+      if (/rejected the key|not allowed/i.test(e.message)) throw e; // a bad key fails on every model
+    }
+  }
+  if (!ok.length) throw new AIError("None of the models answered.", tried.join(" | "));
+  return { model: ok[0], judgeModel: ok[1] || ok[0], tried };
 }
 
 /* ---------------- helpers and offline logic ---------------- */

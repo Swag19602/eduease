@@ -22,7 +22,12 @@ export default function Settings() {
   const save = () => { if (key.trim()) { setKey(key.trim()); setK(""); setTest(null); } };
   const runTest = async () => {
     setBusy(true); setTest(null);
-    try { await testKey(s.model); setTest({ ok: true, text: `Connected. ${s.model} answered.` }); }
+    try {
+      const order = [s.model, ...MODELS.filter((m) => m !== s.model)].filter(Boolean);
+      const r = await testKey(order);
+      setSettings({ model: r.model, judgeModel: r.judgeModel });
+      setTest({ ok: true, text: r.model === r.judgeModel ? `Connected. Using ${r.model} for questions and both judges.` : `Connected. Using ${r.model} for questions and Judge A, ${r.judgeModel} for Judge B.` });
+    }
     catch (e) { setTest({ ok: false, text: e.message, detail: e.detail }); }
     setBusy(false);
   };
