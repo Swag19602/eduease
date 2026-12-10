@@ -1,0 +1,100 @@
+// Local storage for exams, sessions and settings. Everything stays in this browser.
+import { useEffect, useState } from "react";
+
+const KEY = "eduease.data.v1";
+const SKEY = "eduease.settings.v1";
+const KKEY = "eduease.gemini.key";
+
+const empty = () => ({ exams: [], sessions: [] });
+
+function read() {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (!raw) return empty();
+    const d = JSON.parse(raw);
+    return { exams: d.exams || [], sessions: d.sessions || [] };
+  } catch {
+    return empty();
+  }
+}
+
+let cache = read();
+const listeners = new Set();
+let channel = null;
+try { channel = new BroadcastChannel("eduease"); } catch { channel = null; }
+if (channel) channel.onmessage = () => { cache = read(); listeners.forEach((f) => f()); };
+window.addEventListener("storage", (e) => { if (e.key === KEY) { cache = read(); listeners.forEach((f) => f()); } });
+
+function write(next) {
+  cache = next;
+  try { localStorage.setItem(KEY, JSON.stringify(next)); } catch (e) { console.warn("storage full?", e); }
+  listeners.forEach((f) => f());
+  if (channel) channel.postMessage("changed");
+}
+
+export const db = {
+  get: () => cache,
+  exams: () => cache.exams,
+  sessions: () => cache.sessions,
+  exam: (id) => cache.exams.find((e) => e.id === id),
+  examByCode: (code) => cache.exams.find((e) => e.code.toUpperCase() === String(code || "").trim().toUpperCase()),
+  session: (id) => cache.sessions.find((s) => s.id === id),
+  saveExam(exam) {
+    const exams = cache.exams.some((e) => e.id === exam.id) ? cache.exams.map((e) => (e.id === exam.id ? exam : e)) : [exam, ...cache.exams];
+    write({ ...cache, exams });
+  },
+  deleteExam(id) {
+    write({ exams: cache.exams.filter((e) => e.id !== id), sessions: cache.sessions.filter((s) => s.examId !== id) });
+  },
+  saveSession(s) {
+    const sessions = cache.sessions.some((x) => x.id === s.id) ? cache.sessions.map((x) => (x.id === s.id ? s : x)) : [s, ...cache.sessions];
+    write({ ...cache, sessions });
+  },
+  patchSession(id, fn) {
+    const cur = cache.sessions.find((s) => s.id === id);
+    if (!cur) return;
+    db.saveSession(fn(structuredClone(cur)));
+  },
+  removeSamples() {
+    write({ exams: cache.exams.filter((e) => !e.sample), sessions: cache.sessions.filter((s) => !s.sample) });
+  },
+  clearAll() { write(empty()); },
+  replaceAll(d) { write({ exams: d.exams || [], sessions: d.sessions || [] }); },
+};
+
+export function useDB() {
+  const [, setN] = useState(0);
+  useEffect(() => {
+    const f = () => setN((n) => n + 1);
+    listeners.add(f);
+    return () => listeners.delete(f);
+  }, []);
+  return cache;
+}
+
+/* settings */
+const defaults = {
+  model: "gemini-3.8-flash",
+  judgeModel: "gemini-3.6-flash",
+  showMeter: true,
+  invigilator: true,
+  offline: false,
+};
+export function getSettings() {
+  try { return { ...defaults, ...(JSON.parse(localStorage.getItem(SKEY) || "{}")) }; } catch { return { ...defaults }; }
+}
+export function setSettings(patch) {
+  const next = { ...getSettings(), ...patch };
+  try { localStorage.setItem(SKEY, JSON.stringify(next)); } catch {}
+  listeners.forEach((f) => f());
+  return next;
+}
+export function getKey() { try { return localStorage.getItem(KKEY) || ""; } catch { return ""; } }
+export function setKey(k) {
+  try { if (k) localStorage.setItem(KKEY, k.trim()); else localStorage.removeItem(KKEY); } catch {}
+  listeners.forEach((f) => f());
+}
+export function aiMode() {
+  const s = getSettings();
+  return getKey() && !s.offline ? "live" : "offline";
+}
