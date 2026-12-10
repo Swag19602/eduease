@@ -33,6 +33,7 @@ jobs:
           curl -fsSL -o public/models/efficientdet_lite0.tflite https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/int8/1/efficientdet_lite0.tflite
       - name: Make camera test videos (standard public test images, not committed)
         run: |
+          command -v ffmpeg >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null)
           mkdir -p /tmp/media
           curl -fsSL -o /tmp/media/face.jpg https://raw.githubusercontent.com/opencv/opencv/4.x/samples/data/lena.jpg
           curl -fsSL -o /tmp/media/two.jpg https://raw.githubusercontent.com/ultralytics/yolov5/master/data/images/zidane.jpg
