@@ -1,7 +1,9 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
-import { TopBar } from "./components/ui.jsx";
+import { TopBar, Toaster } from "./components/ui.jsx";
+import Palette from "./components/Palette.jsx";
+import Report from "./pages/Report.jsx";
 import Home from "./pages/Home.jsx";
 import Exams from "./pages/Exams.jsx";
 import Setup from "./pages/Setup.jsx";
@@ -22,13 +24,17 @@ function App() {
   else if (a === "exam") page = <ExamDetail id={b} published={c === "published"} />;
   else if (a === "join") page = <Join key={b || "none"} code={b} />;
   else if (a === "sit") page = <Sit id={b} />;
-  else if (a === "review") page = b === "exam" ? <Review examId={c} /> : <Review sessionId={b} />;
+  else if (a === "review") page = b === "exam" ? <Review examId={c} /> : b === "insights" ? <Review view="insights" /> : <Review sessionId={b} />;
+  else if (a === "report") page = <Report id={b} />;
   else if (a === "settings") page = <Settings />;
   else page = <Home />;
   return (
     <>
+      <a className="skip" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }}>Skip to content</a>
       <TopBar route={r} />
-      {page}
+      <div id="main" tabIndex={-1} key={a || "home"} className="page">{page}</div>
+      <Palette />
+      <Toaster />
     </>
   );
 }

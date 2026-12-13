@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
-import { aiMode, getSettings, useDB } from "../lib/store.js";
+import { aiMode, getKey, getSettings, siteName, useDB } from "../lib/store.js";
 import { STOP } from "../lib/planner.js";
 
 export function Logo({ size = 30 }) {
@@ -18,7 +18,7 @@ export function TopBar({ route }) {
   const mode = aiMode();
   const s = getSettings();
   const r0 = route[0] || "";
-  const on = (k) => (k === r0 || (k === "exams" && ["new", "exam"].includes(r0)) || (k === "join" && r0 === "sit") ? "on" : "");
+  const on = (k) => (k === r0 || (k === "exams" && ["new", "exam"].includes(r0)) || (k === "join" && r0 === "sit") || (k === "review" && r0 === "report") ? "on" : "");
   return (
     <header className="top">
       <div className="wrap">
@@ -30,6 +30,10 @@ export function TopBar({ route }) {
           <a className={on("settings")} href="#/settings">Settings</a>
         </nav>
         <div className="right">
+          <button className="kbtn" onClick={() => window.dispatchEvent(new Event("eduease:palette"))} aria-label="Search and commands" title="Search and commands (Ctrl or Cmd + K)">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+            <span className="lbl">Search</span><span className="kbd lbl">{/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl"} K</span>
+          </button>
           <a className={"pill " + (mode === "live" ? "live" : "off")} href="#/settings" title="AI connection">
             <span className="dot" />
             {mode === "live" ? "Gemini live" : s.offline ? "Offline demo" : "Offline demo, no key"}
@@ -41,10 +45,18 @@ export function TopBar({ route }) {
 }
 
 export function ModeNote() {
+  useDB();
   if (aiMode() === "live") return null;
+  const noKey = !getKey();
   return (
-    <div className="note amber small">
-      <b>Offline demo.</b>&nbsp;AI answers here are pre-written and scored by keyword, not by a live model. Add a Gemini key in Settings for live AI.
+    <div className="note amber small" id="modenote">
+      <div style={{ flex: 1 }}>
+        <b>Offline demo.</b>&nbsp;AI answers here are pre-written and scored by keyword, not by a live model.{" "}
+        {noKey
+          ? <>No Gemini key is saved in this browser for <b className="mono">{siteName()}</b>. Keys are kept per site and per browser, so a key added on another address or in another browser does not show up here.</>
+          : <>A key is saved, but offline demo mode is switched on in Settings.</>}
+      </div>
+      <a className="btn sm ghost" href="#/settings" style={{ flex: "none" }}>{noKey ? "Add key" : "Open Settings"}</a>
     </div>
   );
 }
@@ -171,3 +183,33 @@ export function ErrorBox({ error, onRetry, onOffline }) {
     </div>
   );
 }
+
+/* toasts: short confirmations that do not move the layout */
+const toastSubs = new Set();
+let toastSeq = 0;
+export function toast(text, tone = "g") {
+  const t = { id: ++toastSeq, text, tone };
+  toastSubs.forEach((f) => f(t));
+}
+export function Toaster() {
+  const [list, setList] = useState([]);
+  useEffect(() => {
+    const f = (t) => {
+      setList((l) => [...l.slice(-2), t]);
+      setTimeout(() => setList((l) => l.filter((x) => x.id !== t.id)), 3200);
+    };
+    toastSubs.add(f);
+    return () => toastSubs.delete(f);
+  }, []);
+  return (
+    <div className="toasts" role="status" aria-live="polite">
+      {list.map((t) => <div key={t.id} className={"toast " + t.tone}>{t.text}</div>)}
+    </div>
+  );
+}
+
+/* true while the user is typing in a field, so single-key shortcuts stay out of the way */
+export const typingInField = (e) => {
+  const el = e.target;
+  return el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName));
+};

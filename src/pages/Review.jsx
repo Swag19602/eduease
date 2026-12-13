@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ConfidenceChart, Meter } from "../components/ui.jsx";
+import { ConfidenceChart, Meter, toast, typingInField } from "../components/ui.jsx";
+import Insights from "../components/Insights.jsx";
 import { db, useDB } from "../lib/store.js";
 import { sessionMetrics, statusChip } from "../lib/metrics.js";
 import { addSampleCohort } from "../lib/seed.js";
@@ -7,30 +8,60 @@ import { conceptP, verdict } from "../lib/planner.js";
 import { EVENT_LABEL, EVENT_SEVERITY } from "../lib/invigilator.js";
 import { avg, download, fmtMin, fmtMs, fmtTime, go, useNow } from "../lib/util.js";
 
-export default function Review({ examId, sessionId }) {
+const STATUS = [["all", "All"], ["attention", "Needs attention"], ["awaiting", "Awaiting review"], ["reviewed", "Reviewed"]];
+
+export default function Review({ examId, sessionId, view = "students" }) {
   const d = useDB();
   const [filter, setFilter] = useState(examId || "all");
+  const [status, setStatus] = useState("all");
+  const [search, setSearch] = useState("");
+  const [help, setHelp] = useState(false);
   useEffect(() => { if (examId) setFilter(examId); }, [examId]);
-  const rows = useMemo(() => d.sessions
+  const all = useMemo(() => d.sessions
     .filter((s) => filter === "all" || s.examId === filter)
     .sort((a, b) => b.startedAt - a.startedAt)
     .map((s) => ({ s, m: sessionMetrics(s), ex: d.exams.find((e) => e.id === s.examId) })), [d, filter]);
+  const rows = useMemo(() => all.filter(({ s, m }) => {
+    if (search && !s.candidate.toLowerCase().includes(search.toLowerCase())) return false;
+    if (status === "attention") return m.risky && s.status !== "reviewed";
+    if (status === "awaiting") return s.status === "awaiting_review";
+    if (status === "reviewed") return s.status === "reviewed";
+    return true;
+  }), [all, status, search]);
   const sel = sessionId ? rows.find((r) => r.s.id === sessionId) || (d.sessions.find((x) => x.id === sessionId) && { s: d.sessions.find((x) => x.id === sessionId), m: sessionMetrics(d.sessions.find((x) => x.id === sessionId)), ex: d.exams.find((e) => e.id === d.sessions.find((x) => x.id === sessionId).examId) }) : null;
 
-  const done = rows.filter((r) => r.s.status !== "in_progress");
+  const done = all.filter((r) => r.s.status !== "in_progress");
   const k = {
-    n: rows.length,
+    n: all.length,
     written: avg(done.map((r) => r.m.written).filter((x) => x != null)),
     verified: avg(done.map((r) => r.m.verified).filter((x) => x != null)),
     attention: done.filter((r) => r.m.risky && r.s.status !== "reviewed").length,
-    reviewMs: avg(rows.map((r) => r.s.review?.ms).filter((x) => x != null)),
+    reviewMs: avg(all.map((r) => r.s.review?.ms).filter((x) => x != null)),
   };
   const csv = () => {
     const head = ["candidate", "exam", "question", "variant", "written", "verified", "judge_a", "judge_b", "confidence", "flags", "status", "final", "review_seconds", "sample"];
     const lines = rows.map(({ s, m, ex }) => { const it = s.items[0] || {}; return [s.candidate, ex?.code, it.qid, it.variantId, r0(m.written), r0(m.verified), it.judges?.A?.score, it.judges?.B?.score, m.confidence != null ? Math.round(m.confidence * 100) : "", m.flags.map((f) => f.text).join("; "), s.status, s.review?.finalScore ?? "", s.review?.ms ? Math.round(s.review.ms / 1000) : "", s.sample ? "yes" : ""]; });
     download("eduease_results.csv", [head, ...lines].map((r) => r.map((x) => `"${String(x ?? "").replace(/"/g, '""')}"`).join(",")).join("\n"));
   };
-  const anySample = rows.some((r) => r.s.sample);
+  const anySample = all.some((r) => r.s.sample);
+  // the review queue: unreviewed sessions, red flags first, then oldest first
+  const queue = useMemo(() => all.filter((r) => r.s.status === "awaiting_review").sort((a, b) => (b.m.risky - a.m.risky) || (a.s.startedAt - b.s.startedAt)), [all]);
+  const nextAfter = (id) => queue.find((r) => r.s.id !== id);
+
+  // j/k move through the list, ? shows the shortcuts
+  useEffect(() => {
+    if (view !== "students") return;
+    const f = (e) => {
+      if (typingInField(e) || e.metaKey || e.ctrlKey || e.altKey) return;
+      const i = rows.findIndex((r) => r.s.id === sessionId);
+      if (e.key === "j" || e.key === "ArrowDown") { const n = rows[Math.min(rows.length - 1, i + 1)]; if (n) { e.preventDefault(); go("review/" + n.s.id); } }
+      else if (e.key === "k" || e.key === "ArrowUp") { const n = rows[Math.max(0, i - 1)]; if (n && i > 0) { e.preventDefault(); go("review/" + n.s.id); } }
+      else if (e.key === "?") setHelp((h) => !h);
+      else if (e.key === "Escape") { if (help) setHelp(false); else if (sessionId) go("review"); }
+    };
+    window.addEventListener("keydown", f);
+    return () => window.removeEventListener("keydown", f);
+  }, [rows, sessionId, view, help]);
 
   return (
     <div className="wrap section" style={{ paddingTop: 28 }}>
@@ -47,16 +78,25 @@ export default function Review({ examId, sessionId }) {
           <button className="btn ghost" onClick={csv} disabled={!rows.length}>Export CSV</button>
         </div>
       </div>
+      <div className="spread" style={{ marginTop: 18 }}>
+        <div className="seg" role="tablist" aria-label="Review view">
+          <button role="tab" aria-selected={view === "students"} className={view === "students" ? "on" : ""} onClick={() => go("review")}>Students</button>
+          <button role="tab" aria-selected={view === "insights"} className={view === "insights" ? "on" : ""} onClick={() => go("review/insights")}>Cohort insights</button>
+        </div>
+        {view === "students" && queue.length > 0 && <button className="btn amber sm" onClick={() => go("review/" + queue[0].s.id)} id="nextreview">Review next ({queue.length} waiting)</button>}
+      </div>
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(5,minmax(0,1fr))", gap: 14, marginTop: 20 }} id="kpis">
         {[["Sessions", k.n, "on this device"], ["Average written", r0(k.written), "the answer alone"], ["Average verified", r0(k.verified), "after the viva"], ["Need attention", k.attention, "red flags, not yet reviewed"], ["Faculty time per student", k.reviewMs != null ? fmtMin(k.reviewMs) : "–", "measured in this dashboard"]].map(([t, v, s]) => (
-          <div key={t} className="card kpi"><p className="small muted">{t}</p><p className="v">{v ?? "–"}</p><p className="d">{s}</p></div>
+          t === "Need attention" && v > 0
+            ? <button key={t} className="card kpi" style={{ textAlign: "left", cursor: "pointer", font: "inherit", color: "inherit" }} onClick={() => { setStatus("attention"); go("review"); }}><p className="small muted">{t}</p><p className="v" style={{ color: "#C4453C" }}>{v}</p><p className="d">{s} · show them</p></button>
+            : <div key={t} className="card kpi"><p className="small muted">{t}</p><p className="v">{v ?? "–"}</p><p className="d">{s}</p></div>
         ))}
       </div>
       <style>{`@media(max-width:980px){#kpis{grid-template-columns:repeat(2,minmax(0,1fr))!important}}`}</style>
-      {anySample && <p className="tiny" style={{ marginTop: 10 }}><span className="sample-tag">Sample</span> <span className="muted">rows are made-up sample data for the demo, not real students.</span></p>}
+      {anySample && view === "students" && <p className="tiny" style={{ marginTop: 10 }}><span className="sample-tag">Sample</span> <span className="muted">rows are made-up sample data for the demo, not real students.</span></p>}
 
-      {rows.length === 0 ? (
+      {view === "insights" ? <Insights rows={all} /> : all.length === 0 ? (
         <div className="card empty" style={{ marginTop: 20 }}>
           <h3 style={{ color: "var(--ink)" }}>No sessions yet</h3>
           <p style={{ marginTop: 8 }}>Run a student session, or load a labelled sample cohort to see the dashboard.</p>
@@ -68,6 +108,14 @@ export default function Review({ examId, sessionId }) {
       ) : (
         <div style={{ display: "grid", gridTemplateColumns: sel ? "minmax(0,1fr) minmax(0,1.05fr)" : "minmax(0,1fr)", gap: 20, marginTop: 20, alignItems: "start" }} id="revgrid">
           <div className="card scroll">
+            <div className="row" style={{ padding: "12px 12px 4px", gap: 8 }}>
+              <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Find a student" aria-label="Find a student" style={{ maxWidth: 220, minHeight: 36, padding: "6px 12px", fontSize: 14 }} />
+              <div className="row" style={{ gap: 4 }} role="group" aria-label="Status">
+                {STATUS.map(([k2, l]) => <button key={k2} className={"chip " + (status === k2 ? "n" : "")} style={{ border: 0, cursor: "pointer", font: "600 12.5px var(--body)", padding: "5px 10px" }} aria-pressed={status === k2} onClick={() => setStatus(k2)}>{l}</button>)}
+              </div>
+              <button className="btn quiet sm desk-only" style={{ marginLeft: "auto" }} onClick={() => setHelp(true)} title="Keyboard shortcuts">Shortcuts <span className="kbd">?</span></button>
+            </div>
+            {rows.length === 0 && <p className="small muted" style={{ padding: "18px 14px" }}>No students match. <button className="btn quiet sm" onClick={() => { setStatus("all"); setSearch(""); }}>Show everyone</button></p>}
             <table>
               <thead><tr><th>Student</th><th className="r">Written</th><th className="r">Verified</th>{!sel && <th>Change</th>}{!sel && <th>Confidence</th>}<th>Flags</th>{!sel && <th>Status</th>}</tr></thead>
               <tbody>
@@ -90,16 +138,29 @@ export default function Review({ examId, sessionId }) {
             </table>
             {!anySample && <div style={{ padding: 12, textAlign: "right" }}><button className="btn quiet sm" onClick={addSampleCohort}>Add a labelled sample cohort</button></div>}
           </div>
-          {sel && <Detail key={sel.s.id} row={sel} />}
+          {sel && <Detail key={sel.s.id} row={sel} next={nextAfter(sel.s.id)} />}
         </div>
       )}
       <style>{`@media(max-width:1100px){#revgrid{grid-template-columns:minmax(0,1fr)!important}}`}</style>
+      {help && <ShortcutHelp onClose={() => setHelp(false)} />}
+    </div>
+  );
+}
+
+function ShortcutHelp({ onClose }) {
+  const keys = [["j or ↓", "Next student"], ["k or ↑", "Previous student"], ["1 to 4", "Evidence, Transcript, Integrity, Judges"], ["a", "Approve the verified mark"], ["v", "Call for an in-person viva"], ["n", "Next student waiting for review"], ["p", "Print the evidence report"], ["Esc", "Close"], ["Ctrl or Cmd + K", "Search anything"]];
+  return (
+    <div role="dialog" aria-modal="true" aria-label="Keyboard shortcuts" className="kbar-back" onMouseDown={onClose}>
+      <div className="card pad" style={{ width: "min(440px,100%)" }} onMouseDown={(e) => e.stopPropagation()}>
+        <div className="spread"><h3>Keyboard shortcuts</h3><button className="btn quiet sm" onClick={onClose} autoFocus>Close</button></div>
+        <table style={{ marginTop: 10 }}><tbody>{keys.map(([k2, t]) => <tr key={k2}><td style={{ width: 150 }}><span className="kbd">{k2}</span></td><td className="small">{t}</td></tr>)}</tbody></table>
+      </div>
     </div>
   );
 }
 const r0 = (x) => (x == null ? null : Math.round(x));
 
-function Detail({ row }) {
+function Detail({ row, next }) {
   const { s, m, ex } = row;
   const [tab, setTab] = useState("evidence");
   const opened = useRef(Date.now());
@@ -110,13 +171,32 @@ function Detail({ row }) {
   const [score, setScore] = useState(String(s.review?.finalScore ?? (m.verified != null ? Math.round(m.verified) : "")));
   const [note, setNote] = useState(s.review?.note || "");
   const [saved, setSaved] = useState("");
+  const [advance, setAdvance] = useState(() => { try { return localStorage.getItem("eduease.review.advance") !== "0"; } catch { return true; } });
   const decide = (decision) => {
     const ms = (s.review?.ms || 0) + (Date.now() - opened.current);
     opened.current = Date.now();
     const finalScore = decision === "viva" ? null : decision === "approve" ? (m.verified != null ? Math.round(m.verified) : null) : Math.max(0, Math.min(100, Math.round(Number(score) || 0)));
     db.patchSession(s.id, (x) => { x.review = { decision, finalScore, note, ms, at: Date.now() }; x.status = "reviewed"; return x; });
-    setSaved(decision === "viva" ? "Marked for an in-person viva." : `Saved. Final mark ${finalScore}.`);
+    const msg = decision === "viva" ? "Marked for an in-person viva." : `Saved. Final mark ${finalScore}.`;
+    setSaved(msg);
+    if (advance && next) { toast(`${msg.replace(/\.$/, "")} for ${s.candidate}. Next: ${next.s.candidate}.`); go("review/" + next.s.id); }
+    else if (!next) toast("Everyone in this list is reviewed.");
   };
+  const decideRef = useRef(decide);
+  decideRef.current = decide;
+  useEffect(() => {
+    const f = (e) => {
+      if (typingInField(e) || e.metaKey || e.ctrlKey || e.altKey || s.status === "in_progress") return;
+      const tabs = ["evidence", "transcript", "integrity", "judges"];
+      if (/^[1-4]$/.test(e.key)) setTab(tabs[Number(e.key) - 1]);
+      else if (e.key === "a" && m.verified != null) decideRef.current("approve");
+      else if (e.key === "v") decideRef.current("viva");
+      else if (e.key === "n" && next) go("review/" + next.s.id);
+      else if (e.key === "p") go("report/" + s.id);
+    };
+    window.addEventListener("keydown", f);
+    return () => window.removeEventListener("keydown", f);
+  }, [s.id, s.status, m.verified, next]);
   if (s.status === "in_progress") return <div className="card pad"><h3>{s.candidate}</h3><p className="muted" style={{ marginTop: 8 }}>This session is still in progress. The evidence appears here when it ends.</p></div>;
 
   return (
@@ -127,7 +207,10 @@ function Detail({ row }) {
             <h3>{s.candidate} {s.sample && <span className="sample-tag">Sample</span>}</h3>
             <p className="tiny muted" style={{ marginTop: 2 }}>{ex?.code} · {q?.title} · version {it.variantId?.toUpperCase()}</p>
           </div>
-          <button className="btn quiet sm" onClick={() => go("review")} aria-label="Close">Close</button>
+          <div className="row" style={{ gap: 4 }}>
+            <a className="btn quiet sm" href={"#/report/" + s.id} title="Printable evidence report (p)">Report</a>
+            <button className="btn quiet sm" onClick={() => go("review")} aria-label="Close">Close</button>
+          </div>
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: 10, marginTop: 14 }}>
           <Stat k="Written" v={r0(m.written)} />
@@ -156,13 +239,14 @@ function Detail({ row }) {
             {(it.transcript || []).length === 0 && <p className="muted small">No follow-ups were asked.</p>}
             {(it.transcript || []).map((t, i) => (
               <div key={i} style={{ borderLeft: "3px solid #CADCFC", paddingLeft: 12 }}>
-                <p className="mono tiny" style={{ color: "#9a6212", fontWeight: 600 }}>{t.mode === "consistency" ? "Consistency check" : `Follow-up ${i + 1}`} · {concepts.find((c) => c.id === t.conceptId)?.name}</p>
+                <p className="mono tiny" style={{ color: "#9a6212", fontWeight: 600 }}>{t.mode === "consistency" ? "Consistency check" : `Follow-up ${i + 1}`} · {concepts.find((c) => c.id === t.conceptId)?.name}{t.level && t.mode !== "consistency" ? ` · ${t.level}` : ""}{t.voice ? " · spoken" : ""}</p>
                 <p className="small" style={{ marginTop: 4 }}><b>{t.question}</b></p>
                 <p className="small" style={{ marginTop: 6, whiteSpace: "pre-wrap" }}>{t.reply || <i className="faint">No answer</i>}</p>
                 <p className="tiny muted" style={{ marginTop: 6 }}>
                   {t.timedOut ? "Time ran out · " : ""}{t.ms ? fmtMs(t.ms) + " · " : ""}{t.typing?.pastes ? `${t.typing.pastes} paste · ` : ""}
                   {t.judge ? <>Evidence <span className="num">{Math.round(t.judge.evidence * 100)}%</span>{t.judge.consistent === false ? " · inconsistent" : ""} · {t.judge.note}</> : ""}
                 </p>
+                {t.trustNote && <p className="tiny" style={{ marginTop: 4, color: "#9a6212" }}>{t.trustNote}</p>}
               </div>
             ))}
           </div>
@@ -186,6 +270,10 @@ function Detail({ row }) {
           <button className="btn ghost" onClick={() => decide("viva")}>Call for in-person viva</button>
         </div>
         {saved && <p className="small" style={{ marginTop: 10, color: "#1F7A57" }}>{saved}</p>}
+        <label className="row tiny muted" style={{ marginTop: 10, gap: 8, cursor: "pointer" }}>
+          <input type="checkbox" checked={advance} onChange={(e) => { setAdvance(e.target.checked); try { localStorage.setItem("eduease.review.advance", e.target.checked ? "1" : "0"); } catch {} }} />
+          After deciding, open the next student waiting for review{next ? ` (${next.s.candidate})` : ""}
+        </label>
       </div>
       <style>{`@media(max-width:1100px){#detail{position:static!important;max-height:none!important}}`}</style>
     </div>
@@ -218,6 +306,8 @@ function Integrity({ s, it }) {
         <Stat k="Seconds before first key" v={ty.firstKeyMs != null ? Math.round(ty.firstKeyMs / 1000) : "–"} />
         <Stat k="Keystrokes" v={ty.keys ?? "–"} />
         <Stat k="Words per minute" v={wpm ?? "–"} />
+        <Stat k="Characters without typing" v={ty.insertChars ?? 0} />
+        <Stat k="Integrity events" v={evs.length} />
       </div>
       <p className="tiny muted">These are signals for a human to weigh, never an automatic fail.</p>
     </div>

@@ -23,7 +23,11 @@ const listeners = new Set();
 let channel = null;
 try { channel = new BroadcastChannel("eduease"); } catch { channel = null; }
 if (channel) channel.onmessage = () => { cache = read(); listeners.forEach((f) => f()); };
-window.addEventListener("storage", (e) => { if (e.key === KEY) { cache = read(); listeners.forEach((f) => f()); } });
+// another tab changed the data, the settings or the Gemini key: refresh every view here too
+window.addEventListener("storage", (e) => {
+  if (e.key === KEY) cache = read();
+  if ([KEY, SKEY, KKEY, null].includes(e.key)) listeners.forEach((f) => f());
+});
 
 function write(next) {
   cache = next;
@@ -90,6 +94,10 @@ export function setSettings(patch) {
   return next;
 }
 export function getKey() { try { return localStorage.getItem(KKEY) || ""; } catch { return ""; } }
+// "…a1B2": enough to tell keys apart without showing the key
+export function keyHint() { const k = getKey(); return k ? "…" + k.slice(-4) : ""; }
+// the key is stored per site and per browser, so name the site in the UI
+export const siteName = () => location.host || "this page";
 export function setKey(k) {
   try { if (k) localStorage.setItem(KKEY, k.trim()); else localStorage.removeItem(KKEY); } catch {}
   listeners.forEach((f) => f());

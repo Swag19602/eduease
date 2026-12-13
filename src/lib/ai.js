@@ -3,6 +3,7 @@
 import { getKey, getSettings, aiMode } from "./store.js";
 import { SAMPLE_BANK, OFFLINE_FOLLOWUPS, CONSISTENCY_PROMPT } from "./sample.js";
 import { clamp, hash } from "./util.js";
+import { LEVELS } from "./planner.js";
 
 const ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/";
 
@@ -156,13 +157,17 @@ Return JSON: {"perConcept":[{"conceptId":"...","evidence":0.0,"weight":1.0,"note
 }
 
 /* ---------------- 3. follow-up question ---------------- */
-export async function nextFollowUp({ question, variantText, written, transcript, concept, mode, quote, n }) {
+export async function nextFollowUp({ question, variantText, written, transcript, concept, mode, quote, n, level = "apply" }) {
+  const L = LEVELS[level] || LEVELS.apply;
   if (!live()) {
     await sleep(800);
     if (mode === "consistency") return { question: CONSISTENCY_PROMPT.replace("{quote}", quote || shortQuote(written)), intent: "Consistency check: the student restates an earlier claim.", expected: ["Same conclusion as before", "Names the key number"] };
     const list = OFFLINE_FOLLOWUPS[concept.id] || [`Explain ${concept.name.toLowerCase()} in your own words, using the numbers in this question.`, `Give one example where ${concept.name.toLowerCase()} would change a business decision.`];
-    const used = transcript.filter((t) => t.conceptId === concept.id).length;
-    return { question: list[used % list.length], intent: `Probe ${concept.name}`, expected: [concept.description] };
+    // the first pre-written question for a concept explains, the second applies or transfers
+    const asked = new Set(transcript.filter((t) => t.conceptId === concept.id).map((t) => t.question));
+    const prefer = level === "explain" ? [0, 1] : [1, 0];
+    const pick = prefer.map((i) => list[i]).find((x) => x && !asked.has(x)) || list[asked.size % list.length];
+    return { question: pick, intent: `${L.label}: ${concept.name}`, expected: [concept.description] };
   }
   const prompt = mode === "consistency"
     ? `You are running an oral viva. Ask one consistency-check question: make the student restate, in different words, a claim they made earlier, so outside help would show up as drift.
@@ -177,6 +182,7 @@ Rubric, full credit: ${question.rubric.full.join("; ")}
 Known misconceptions: ${question.rubric.misconceptions.join("; ")}
 Transcript so far:\n${fmtTranscript(written, transcript)}
 This is follow-up number ${n}.
+Difficulty: ${L.label}. ${L.hint}
 Return JSON: {"question":"...","intent":"one line on what this probes","expected":["2 or 3 points a strong answer contains"]}`;
   const out = await gemini({ prompt, temperature: 0.6, maxTokens: 4096 });
   return { question: nodash(out.question), intent: nodash(out.intent), expected: (out.expected || []).map(nodash) };

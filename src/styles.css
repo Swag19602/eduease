@@ -175,3 +175,41 @@ td.r, th.r { text-align: right; }
   .card.pad { padding: 18px; }
 }
 td .chip { max-width: 230px; }
+.wordbar { height: 3px; background: var(--line); }
+.wordbar > i { display: block; height: 100%; transition: width 0.4s cubic-bezier(.2, .8, .2, 1), background 0.3s; }
+
+/* toasts */
+.toasts { position: fixed; z-index: 120; left: 50%; bottom: 24px; transform: translateX(-50%); display: grid; gap: 8px; justify-items: center; pointer-events: none; width: min(92vw, 460px); }
+.toast { background: var(--ink); color: #fff; padding: 11px 16px; border-radius: 12px; font-size: 14px; font-weight: 500; box-shadow: var(--shadow-lg); animation: rise 0.3s cubic-bezier(.2, .8, .2, 1) both; border-left: 4px solid #3fb27f; max-width: 100%; }
+.toast.a { border-left-color: var(--amber); }
+.toast.r { border-left-color: #e06a5e; }
+@media (max-width: 760px) { .toasts { bottom: 84px; } }
+
+/* command palette */
+.kbar-back { position: fixed; inset: 0; z-index: 110; background: rgba(11, 18, 41, 0.42); display: flex; justify-content: center; align-items: flex-start; padding: 12vh 16px 16px; animation: fade 0.15s ease both; }
+.kbar { width: min(620px, 100%); background: #fff; border-radius: 16px; box-shadow: var(--shadow-lg); overflow: hidden; animation: rise 0.22s cubic-bezier(.2, .8, .2, 1) both; }
+.kbar input[type="text"] { border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 16px 18px; font-size: 17px; box-shadow: none; }
+.kbar ul { list-style: none; margin: 0; padding: 6px; max-height: min(52vh, 420px); overflow: auto; }
+.kbar li { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 10px; cursor: pointer; }
+.kbar li.on { background: var(--blue-soft); }
+.kbar li .k { font: 600 11px var(--mono); color: var(--faint); text-transform: uppercase; letter-spacing: 0.04em; width: 64px; flex: none; }
+.kbar li .t { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kbar .foot2 { display: flex; gap: 14px; padding: 10px 14px; border-top: 1px solid var(--line); color: var(--faint); font-size: 12.5px; flex-wrap: wrap; }
+@keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+.kbtn { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px 0 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--paper); color: var(--muted); font: 500 13.5px var(--body); cursor: pointer; }
+.kbtn:hover { color: var(--ink); border-color: var(--line-2); }
+@media (max-width: 760px) { .kbtn { display: none; } }
+
+/* print: the evidence report prints without the app chrome */
+@media print {
+  .top, .nav, .noprint, .toasts { display: none !important; }
+  body { background: #fff; padding: 0; }
+  .card { box-shadow: none !important; break-inside: avoid; }
+  .wrap { max-width: none; padding: 0; }
+}
+.skip { position: absolute; left: 12px; top: -60px; z-index: 200; background: var(--ink); color: #fff; padding: 10px 14px; border-radius: 10px; text-decoration: none; }
+.skip:focus { top: 12px; }
+#main:focus { outline: none; }
+.page { animation: fade 0.25s ease both; }
+.recdot { width: 10px; height: 10px; border-radius: 50%; background: var(--red); display: inline-block; animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: 0.35; transform: scale(0.8); } }

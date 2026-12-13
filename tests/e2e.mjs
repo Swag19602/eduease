@@ -29,6 +29,7 @@ async function newPage(browser, { width = 1366, height = 900, mock = null, key =
     if (m.type() !== "error") return;
     const t = m.text();
     if (/favicon|ERR_TUNNEL|net::ERR_|Failed to load resource|fonts\.g/.test(t)) return; // network noise in sandboxes
+    if (/^(INFO|W\d{4}|I\d{4}):|XNNPACK|TensorFlow Lite|gl_context/.test(t)) return; // MediaPipe's own log lines, printed as console errors
     if (NO_MODELS && /storage\.googleapis\.com|mediapipe|tflite/i.test(t)) return; // models unreachable here by design
     errors.push("console: " + t.slice(0, 300));
   });
@@ -74,7 +75,7 @@ function geminiMock({ strength = 0.9, failFirstFollowup = false, missingModels =
     else if (prompt.includes("You are Judge B")) kind = "finalB";
     else if (prompt.includes('"ok":true')) kind = "test";
     else if (prompt.includes("Write one new variant")) kind = "variant";
-    calls.push({ kind, model, key, hasSystem: !!body.systemInstruction, json: body?.generationConfig?.responseMimeType });
+    calls.push({ kind, model, key, prompt, hasSystem: !!body.systemInstruction, json: body?.generationConfig?.responseMimeType });
     if (missingModels.includes(model)) return route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ error: { message: `models/${model} is not found` } }) });
     if (kind === "followup" && failFirstFollowup && !failed) { failed = true; return route.fulfill({ status: 429, contentType: "application/json", body: JSON.stringify({ error: { message: "Resource exhausted" } }) }); }
     const n = calls.filter((c) => c.kind === kind).length;
@@ -131,7 +132,8 @@ async function sitExam(page, { name = "E2E Student", reply = "I divide the chang
     await Promise.race([box.waitFor({ timeout: 30000 }), done.waitFor({ timeout: 30000 })]).catch(() => {});
     if (await done.isVisible().catch(() => false)) break;
     if (!(await box.isVisible().catch(() => false))) break;
-    await box.fill(reply);
+    await box.click();
+    await page.keyboard.type(reply); // typed, not filled: filled text is treated as inserted and counts for less
     await page.getByRole("button", { name: "Send reply" }).click();
     asked++;
   }
@@ -193,6 +195,7 @@ test("live AI path (mocked Gemini): requests, flow and two judges", async (b) =>
   expect(mock.calls.every((c) => c.hasSystem && c.json === "application/json"), "request missing system prompt or JSON mode");
   const a = mock.calls.find((c) => c.kind === "finalA"), bb = mock.calls.find((c) => c.kind === "finalB");
   expect(a.model !== bb.model, `judges should use different models, both used ${a.model}`);
+  expect(mock.calls.filter((c) => c.kind === "followup" && !c.prompt.includes("consistency-check")).every((c) => /Difficulty: (Explain|Apply|Transfer)\./.test(c.prompt)), "follow-up prompts should carry a difficulty level");
   await page.getByText("Understanding verified").waitFor();
   await ctx.close();
   return errors;
@@ -277,6 +280,9 @@ test("phone size: pages fit the screen", async (b) => {
   await page.getByRole("button", { name: /sample cohort/i }).first().click();
   await page.locator("tr.click").first().click();
   expect(await noHorizontalOverflow(page), "review detail overflows on phone");
+  await page.goto(BASE + "#/review/insights");
+  await page.locator("#insights").waitFor();
+  expect(await noHorizontalOverflow(page), "insights overflow on phone");
   await ctx.close();
   return errors;
 });
@@ -308,6 +314,174 @@ test("camera with two people: extra person is flagged", async (b) => {
   await ctx.close();
   return errors;
 }, { video: "TWO_VIDEO", models: true });
+
+test("detection maths: head pose, lighting and frozen feed", async () => {
+  const { headPose, frameStats, summarise } = await import("../src/lib/invigilator.js");
+  const P = (x, y) => ({ x, y });
+  const straight = headPose([P(0.4, 0.4), P(0.6, 0.4), P(0.5, 0.52), P(0.5, 0.62), P(0.3, 0.45), P(0.7, 0.45)]);
+  expect(Math.abs(straight.yaw) < 0.05, "straight face should have no yaw, got " + straight.yaw);
+  const turned = headPose([P(0.4, 0.4), P(0.6, 0.4), P(0.58, 0.52), P(0.56, 0.62), P(0.28, 0.45), P(0.63, 0.45)]);
+  expect(turned.yaw > 0.38, "a turned head should pass the looking-away threshold, got " + turned.yaw);
+  const down = headPose([P(0.4, 0.4), P(0.6, 0.4), P(0.5, 0.6), P(0.5, 0.68), P(0.3, 0.45), P(0.7, 0.45)]);
+  expect(down.pitch - straight.pitch > 0.28, "looking down should raise pitch past the threshold");
+  const frame = (fill) => { const a = new Uint8ClampedArray(64 * 48 * 4); for (let i = 0; i < a.length; i += 4) { const v = fill(i / 4); a[i] = a[i + 1] = a[i + 2] = v; a[i + 3] = 255; } return a; };
+  const dark = frameStats(frame(() => 8));
+  expect(dark.mean < 28, "a covered lens should read as dark");
+  const lit = frameStats(frame((i) => 90 + (i % 64)));
+  expect(lit.mean > 60 && lit.sd > 7, "a lit frame should not read as dark");
+  const same = frameStats(frame((i) => 90 + (i % 64)), lit.grey);
+  expect(same.diff === 0, "an identical frame should show no change");
+  const r = summarise([{ type: "frozen_feed" }, { type: "copy" }]);
+  expect(r.level === "high" || r.level === "medium", "new events should count towards integrity risk");
+  return [];
+});
+
+test("gemini key: Enter saves, names the site, tests it and updates other tabs", async (b) => {
+  const mock = geminiMock({});
+  const { page, errors, ctx } = await newPage(b, { mock });
+  const other = await ctx.newPage();
+  await other.route("https://generativelanguage.googleapis.com/**", mock.handler);
+  await other.goto(BASE + "#/new");
+  await other.locator("#modenote").waitFor();
+  expect(/No Gemini key is saved in this browser for/.test(await other.locator("#modenote").innerText()), "offline note should explain the missing key");
+  await page.goto(BASE + "#/settings");
+  expect(/No key in this browser/.test(await page.locator("#keystate").innerText()), "should say there is no key");
+  await page.getByRole("textbox", { name: "Gemini API key" }).fill(FAKE_KEY);
+  await page.locator("#keyunsaved").waitFor();
+  await page.getByRole("textbox", { name: "Gemini API key" }).press("Enter");
+  await page.getByText(/Connected\./).waitFor({ timeout: 10000 });
+  expect((await page.locator("#keystate").innerText()).includes(FAKE_KEY.slice(-4)), "badge should show the key's last four characters");
+  await other.waitForFunction(() => /Gemini live/.test(document.querySelector(".pill")?.textContent || ""), null, { timeout: 5000 });
+  expect(!(await other.locator("#modenote").isVisible().catch(() => false)), "the other tab should drop the offline note without a reload");
+  await ctx.close();
+  return errors;
+});
+
+test("exam: draft survives a reload, and copying and inserted text are logged", async (b) => {
+  const { page, errors, ctx } = await newPage(b);
+  await setupExam(page);
+  await page.getByRole("button", { name: "Start a student session here" }).click();
+  await page.fill("#nm", "Draft Student");
+  await page.check('input[type="checkbox"]');
+  await page.getByRole("button", { name: "Start exam" }).click();
+  const box = page.locator('textarea[aria-label="Your written answer"]');
+  await box.click();
+  await page.keyboard.type("The base changes so the percentage changes too.");
+  await page.locator("#draftsaved").waitFor({ timeout: 5000 });
+  await page.reload();
+  await page.locator("#draftnote").waitFor();
+  expect((await box.inputValue()).startsWith("The base changes"), "draft was not restored");
+  await page.evaluate(() => document.dispatchEvent(new Event("copy")));
+  await box.fill("The rise is 25 percent because the change of 10,000 is divided by 40,000. The fall is 20 percent because the same change is divided by 50,000, a larger base.");
+  await page.waitForTimeout(300);
+  const types = await page.evaluate(() => JSON.parse(localStorage.getItem("eduease.data.v1")).sessions[0].invig.events.map((e) => e.type));
+  expect(types.includes("copy"), "copy was not logged: " + types);
+  expect(types.includes("text_inserted"), "inserted text was not logged: " + types);
+  await page.getByRole("button", { name: "Submit answer" }).click();
+  await page.locator('textarea[aria-label="Your reply"]').waitFor({ timeout: 30000 });
+  expect(await page.evaluate(() => !Object.keys(localStorage).some((k) => k.startsWith("eduease.draft."))), "draft should be cleared after submitting");
+  await ctx.close();
+  return errors;
+});
+
+test("review: insights, queue, shortcuts, report and palette", async (b) => {
+  const { page, errors, ctx } = await newPage(b);
+  await page.goto(BASE + "#/review");
+  await page.getByRole("button", { name: /sample cohort/i }).first().click();
+  await page.getByRole("tab", { name: "Cohort insights" }).click();
+  await page.locator("#insights").waitFor();
+  expect((await page.locator("#insights svg circle").count()) === 8, "scatter should plot 8 students");
+  expect(await page.getByText("Class average").isVisible(), "heatmap missing");
+  expect(await page.getByText("Worth re-teaching").isVisible(), "re-teach suggestion missing");
+  await page.getByRole("tab", { name: "Students" }).click();
+  await page.getByRole("button", { name: "Needs attention" }).click();
+  const flagged = await page.locator("tr.click").count();
+  expect(flagged >= 1 && flagged < 8, "attention filter should narrow the list, got " + flagged);
+  await page.getByRole("button", { name: "All", exact: true }).click();
+  await page.locator("#nextreview").click();
+  const first = (await page.locator("#detail h3").innerText()).trim();
+  await page.keyboard.press("2");
+  expect(await page.getByRole("tab", { name: "Transcript", selected: true }).isVisible(), "2 should open the transcript");
+  await page.keyboard.press("a");
+  await page.waitForFunction((n) => { const h = document.querySelector("#detail h3"); return h && !h.textContent.startsWith(n); }, first, { timeout: 5000 });
+  await page.locator(".toast").first().waitFor();
+  await page.keyboard.press("?");
+  await page.getByRole("dialog", { name: "Keyboard shortcuts" }).waitFor();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("p");
+  await page.getByRole("button", { name: "Print or save as PDF" }).waitFor();
+  await page.keyboard.press("Control+k");
+  await page.getByRole("combobox", { name: "Search commands" }).fill("dev s");
+  await page.keyboard.press("Enter");
+  await page.getByRole("heading", { name: /Dev S\./ }).waitFor();
+  expect(page.url().includes("#/review/"), "palette should open the student");
+  await ctx.close();
+  return errors;
+});
+
+test("viva and detection logic: information gain, levels, reply weight, phone vote, eyes, talking", async () => {
+  const P = await import("../src/lib/planner.js");
+  const I = await import("../src/lib/invigilator.js");
+  let b = P.initBelief(["sure", "unsure"]);
+  b = P.update(b, "sure", 0.9, 2.2);
+  const plan = P.planScores(b, []);
+  expect(plan[0].id === "unsure", "the planner should ask about the uncertain concept first: " + JSON.stringify(plan));
+  expect(P.infoGain(b, "unsure") > P.infoGain(b, "sure"), "an uncertain concept should promise more information");
+  expect(P.levelFor(P.update(P.initBelief(["c"]), "c", 0.1, 1), "c") === "explain", "a weak start should get an explain question");
+  expect(P.levelFor(P.update(P.initBelief(["c"]), "c", 0.95, 1.5), "c") === "transfer", "a strong start should get a transfer question");
+  expect(P.levelWeight("transfer", 0.9) > P.levelWeight("explain", 0.9), "a hard question answered well should count for more");
+  expect(P.replyTrust({ reply: "x", typing: { pastes: 1 } }).factor === 0.4, "a pasted reply should count for 40%");
+  expect(P.replyTrust({ reply: "word ".repeat(30), ms: 3000, typing: {} }).factor === 0.6, "a long reply in 3 s should count for 60%");
+  expect(P.replyTrust({ reply: "word ".repeat(30), ms: 3000, voice: true, typing: {} }).factor === 1, "speaking quickly is normal");
+  const v = new I.Vote(6, 2);
+  expect(!v.push(true), "one sighting is not enough");
+  v.push(false);
+  expect(v.push(true), "two sightings within six passes should confirm a phone");
+  const g = I.gazeFrom({ eyeLookOutLeft: 0.8, eyeLookInRight: 0.7 });
+  expect(g.dir === "left", "eyes turned left should read left, got " + g.dir);
+  expect(I.gazeFrom({ eyeLookOutLeft: 0.8, eyeLookInRight: 0.7, eyeBlinkLeft: 0.9, eyeBlinkRight: 0.9 }).dir === "", "a blink is not a glance");
+  const tm = new I.TalkMeter();
+  let talk = false;
+  for (let i = 0; i < 14; i++) talk = tm.push(i * 200, i % 2 ? 0.35 : 0.02);
+  expect(talk, "a jaw opening and closing should read as talking");
+  const still = new I.TalkMeter();
+  let t2 = false;
+  for (let i = 0; i < 14; i++) t2 = still.push(i * 200, 0.4);
+  expect(!t2, "a mouth held open (a yawn) is not talking");
+  return [];
+});
+
+test("viva: answer by voice, marked as spoken and not as inserted text", async (b) => {
+  const { page, errors, ctx } = await newPage(b);
+  // a stand-in for the browser's speech service, so the test does not need a microphone
+  await ctx.addInitScript(() => {
+    window.SpeechRecognition = class {
+      start() { setTimeout(() => { const r = [{ transcript: "The base is larger after the rise, so the same change is a smaller share of it.", confidence: 0.9 }]; r.isFinal = true; this.onresult?.({ resultIndex: 0, results: [r] }); setTimeout(() => this.onend?.(), 50); }, 100); }
+      stop() { this.onend?.(); }
+      abort() {}
+    };
+  });
+  await setupExam(page);
+  await page.getByRole("button", { name: "Start a student session here" }).click();
+  await page.fill("#nm", "Voice Student");
+  await page.check('input[type="checkbox"]');
+  await page.getByRole("button", { name: "Start exam" }).click();
+  const box = page.locator('textarea[aria-label="Your written answer"]');
+  await box.click();
+  await page.keyboard.type("The rise is 25 percent because 10,000 is divided by 40,000, and the fall is 20 percent because the same 10,000 is divided by 50,000.");
+  await page.getByRole("button", { name: "Submit answer" }).click();
+  await page.locator('textarea[aria-label="Your reply"]').waitFor({ timeout: 30000 });
+  await page.locator("#voicebtn").click();
+  await page.waitForFunction(() => document.querySelector('textarea[aria-label="Your reply"]')?.value.includes("smaller share"), null, { timeout: 5000 });
+  await page.getByRole("button", { name: "Send reply" }).click();
+  await page.getByText("Spoken").first().waitFor();
+  const s = await page.evaluate(() => JSON.parse(localStorage.getItem("eduease.data.v1")).sessions[0]);
+  expect(s.items[0].transcript[0].voice === true, "reply should be marked as spoken");
+  expect(!s.invig.events.some((e) => e.type === "text_inserted"), "speech should not be logged as inserted text");
+  expect(["explain", "apply", "transfer"].includes(s.items[0].transcript[0].level), "follow-up should carry a level");
+  await ctx.close();
+  return errors;
+});
 
 /* ---------------- main ---------------- */
 const fakeArgs = (video) => ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", ...(video ? ["--use-file-for-fake-video-capture=" + video] : [])];

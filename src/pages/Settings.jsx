@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { Confirm, Spinner } from "../components/ui.jsx";
 import { testKey } from "../lib/ai.js";
 import { selfTest } from "../lib/invigilator.js";
-import { db, getKey, getSettings, setKey, setSettings, useDB } from "../lib/store.js";
+import { db, getKey, getSettings, keyHint, setKey, setSettings, siteName, useDB } from "../lib/store.js";
 import { addSampleCohort, addSampleExam } from "../lib/seed.js";
 import { download } from "../lib/util.js";
 
@@ -19,7 +19,14 @@ export default function Settings() {
   const file = useRef(null);
   const [msg, setMsg] = useState("");
 
-  const save = () => { if (key.trim()) { setKey(key.trim()); setK(""); setTest(null); } };
+  // saving also tests the key straight away, so a bad paste shows up here and not halfway through an exam
+  const save = (raw = key) => {
+    const k = String(raw || "").trim();
+    if (!k) return;
+    setKey(k); setK(""); setTest(null);
+    if (s.offline) setSettings({ offline: false }); // a freshly saved key means "use it"
+    setTimeout(runTest, 0);
+  };
   const runTest = async () => {
     setBusy(true); setTest(null);
     try {
@@ -48,13 +55,16 @@ export default function Settings() {
       <div className="card pad" style={{ marginTop: 20 }}>
         <div className="spread">
           <h3>Gemini connection</h3>
-          <span className={"chip " + (has ? "g" : "a")}>{has ? "Key saved on this device" : "No key yet"}</span>
+          <span className={"chip " + (has ? "g" : "a")} id="keystate">{has ? `Key ${keyHint()} saved` : "No key in this browser"}</span>
         </div>
-        <p className="small muted" style={{ marginTop: 6 }}>Create a key in Google AI Studio with your own Google account and paste it here. It is saved in this browser and sent only to Google's Gemini API.</p>
-        <div className="row" style={{ marginTop: 14, flexWrap: "nowrap" }}>
-          <input type="password" value={key} onChange={(e) => setK(e.target.value)} placeholder={has ? "Paste a new key to replace the saved one" : "Paste your Gemini API key"} aria-label="Gemini API key" autoComplete="off" />
-          <button className="btn primary" onClick={save} disabled={!key.trim()}>Save</button>
-        </div>
+        <p className="small muted" style={{ marginTop: 6 }}>Create a key in Google AI Studio with your own Google account and paste it here. It is saved in this browser for <b className="mono">{siteName()}</b> and sent only to Google's Gemini API. Another address (such as a local preview) or another browser keeps its own key.</p>
+        <form className="row" style={{ marginTop: 14, flexWrap: "nowrap" }} onSubmit={(e) => { e.preventDefault(); save(); }}>
+          <input type="password" value={key} onChange={(e) => setK(e.target.value)} onPaste={(e) => { const t = e.clipboardData?.getData("text"); if (t && t.trim().length > 20) { e.preventDefault(); save(t); } }}
+            placeholder={has ? "Paste a new key to replace the saved one" : "Paste your Gemini API key"} aria-label="Gemini API key" autoComplete="off" spellCheck={false} />
+          <button className="btn primary" type="submit" disabled={!key.trim()}>Save</button>
+        </form>
+        {key.trim() && <p className="hint" style={{ color: "#9a6212" }} id="keyunsaved">Not saved yet. Press Save or Enter.</p>}
+        {has && s.offline && <div className="note amber small" style={{ marginTop: 12 }}><div style={{ flex: 1 }}>A key is saved, but <b>offline demo mode</b> is on, so the app is not using it.</div><button className="btn sm ghost" onClick={() => setSettings({ offline: false })}>Use the key</button></div>}
         <div className="grid2" style={{ marginTop: 16 }}>
           <div>
             <label className="label" htmlFor="m1">Model for questions and Judge A</label>
@@ -110,14 +120,14 @@ function InvigilatorCheck() {
   const [busy, setBusy] = useState(false);
   const run = async () => {
     setBusy(true); setR(null);
-    try { const x = await selfTest(); setR({ ok: true, text: `Detection models loaded in ${(x.loadMs / 1000).toFixed(1)} s from ${x.source}. Face and phone detectors ran on a blank test frame (${x.faces} faces, ${x.phones} phones, as expected).` }); }
+    try { const x = await selfTest(); setR({ ok: true, text: `Detection models loaded in ${(x.loadMs / 1000).toFixed(1)} s from ${x.source}. Face and object detectors ran on a blank test frame (${x.faces} faces, ${x.phones} phones, as expected). Eye and mouth checks: ${x.eyes ? "ready" : "not available, the other checks still run"}.` }); }
     catch (e) { setR({ ok: false, text: "The detection models did not load: " + (e?.message || String(e)).slice(0, 160) }); }
     setBusy(false);
   };
   return (
     <div className="card pad" style={{ marginTop: 16 }}>
       <h3>AI invigilator check</h3>
-      <p className="small muted" style={{ marginTop: 6 }}>Loads the on-device face and phone detectors and runs them once on a blank test image. The camera is not used.</p>
+      <p className="small muted" style={{ marginTop: 6 }}>Loads the on-device face, object (phone, notes, second device) and eye and mouth models and runs them once on a blank test image. The camera is not used.</p>
       <div className="row" style={{ marginTop: 14 }}>
         <button className="btn ghost" onClick={run} disabled={busy} id="invcheck">{busy ? <><Spinner dark /> Checking…</> : "Check on-device detection"}</button>
       </div>

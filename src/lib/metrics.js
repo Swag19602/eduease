@@ -23,7 +23,7 @@ export function sessionMetrics(s) {
 }
 
 function describeEvents(c) {
-  const order = ["phone", "extra_person", "camera_off", "tab_switch", "face_absent", "looking_away"];
+  const order = ["phone", "extra_person", "second_device", "notes_seen", "virtual_camera", "frozen_feed", "camera_blocked", "camera_off", "text_inserted", "tab_switch", "window_blur", "copy", "second_screen", "face_absent", "face_partial", "looking_away", "eyes_away", "talking"];
   return order.filter((k) => c[k]).map((k) => (c[k] > 1 ? `${EVENT_LABEL[k]} ×${c[k]}` : EVENT_LABEL[k])).slice(0, 2).join(", ");
 }
 

@@ -26,7 +26,15 @@ export default function CameraPanel({ active = true, onChange, compact = false, 
   const chips = watching ? [
     st.faces === 1 ? ["g", "1 face"] : st.faces === 0 ? ["r", "No face"] : ["r", `${st.faces} faces`],
     st.phone ? ["r", "Phone seen"] : ["g", "No phone"],
-    st.away ? ["a", "Looking away"] : ["g", "Facing screen"],
+    st.away ? ["a", st.gaze ? `Looking ${st.gaze}` : "Looking away"] : ["g", "Facing screen"],
+    ...(st.notes ? [["r", "Notes in view"]] : []),
+    ...(st.device ? [["r", "Another device"]] : []),
+    ...(st.eyes ? [["a", `Eyes ${st.eyes}`]] : []),
+    ...(st.talking ? [["a", "Talking"]] : []),
+    ...(st.dark ? [["r", "Too dark or covered"]] : []),
+    ...(st.partial && !st.dark ? [["a", "Move into frame"]] : []),
+    ...(st.frozen ? [["r", "Image not changing"]] : []),
+    ...(st.faces === 1 && !st.calibrated ? [["b", "Calibrating"]] : []),
   ] : [];
 
   return (
@@ -57,7 +65,7 @@ export default function CameraPanel({ active = true, onChange, compact = false, 
         ) : (
           <p className="tiny muted">{statusText}</p>
         )}
-        <p className="tiny faint" style={{ marginTop: 8 }}>Runs on this device. No video is stored or sent.</p>
+        <p className="tiny faint" style={{ marginTop: 8 }}>Runs on this device. No video is stored or sent.{watching && st.eyesModel === "loading" ? " Eye and mouth checks loading." : watching && st.eyesModel === "unavailable" ? " Eye and mouth checks unavailable here." : ""}</p>
         {showLog && st.events.length > 0 && (
           <ul style={{ listStyle: "none", padding: 0, margin: "10px 0 0", maxHeight: 120, overflow: "auto" }}>
             {st.events.slice(-6).reverse().map((e) => (

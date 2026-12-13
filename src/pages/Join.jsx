@@ -121,7 +121,11 @@ function Lobby({ ex }) {
               <Check ok={["loading", "watching", "nomodel"].includes(cam.status)} text="Camera is on" />
               <Check ok={cam.status === "watching"} text="On-device checks are running" />
               <Check ok={camOk} text="Exactly one face in view" />
+              <Check ok={cam.status === "watching" && cam.light != null && !cam.dark} text="Enough light on your face" />
+              <Check ok={camOk && !cam.partial} text="Face fully in frame, not too far back" />
+              <Check ok={camOk && cam.calibrated} text="Looking straight at the screen (calibrated)" />
             </ul>
+            {cam.status === "watching" && (cam.dark || cam.partial) && <p className="tiny muted" style={{ marginTop: 12 }}>{cam.dark ? "Face a window or a lamp, and check nothing covers the camera." : "Sit a little closer and keep your whole face inside the picture."} These are tips; only one face in view is required to start.</p>}
             {camUnavailable && <div className="note amber small" style={{ marginTop: 14 }}>{cam.error || "Camera checks are unavailable."} You can continue; the examiner will see that the camera was off.</div>}
             <div className="row" style={{ marginTop: 20, justifyContent: "space-between" }}>
               <button className="btn ghost" onClick={() => setStep(1)}>Back</button>
