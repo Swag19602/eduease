@@ -27,6 +27,7 @@ export function TopBar({ route }) {
           <a className={on("exams")} href="#/exams">Exams</a>
           <a className={on("join")} href="#/join">Take exam</a>
           <a className={on("review")} href="#/review">Review</a>
+          <a className={on("impact")} href="#/impact">Impact</a>
           <a className={on("settings")} href="#/settings">Settings</a>
         </nav>
         <div className="right">

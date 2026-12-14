@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { ConfidenceChart } from "../components/ui.jsx";
 import { useDB } from "../lib/store.js";
-import { addSampleExam } from "../lib/seed.js";
+import { addSampleExam, addSampleCohort, addSamplePilot } from "../lib/seed.js";
 import { go } from "../lib/util.js";
 
 const DECK_URL = "https://drive.google.com/file/d/1NA0hJhtQutJ0lw8ft6DbxMOtUf5MuaRz/view";
@@ -73,6 +73,8 @@ export default function Home() {
             ))}
           </div>
 
+          <GetStarted d={d} tryIt={tryIt} />
+
           <div className="card pad" style={{ marginTop: 20 }}>
             <div className="spread">
               <div>
@@ -89,6 +91,9 @@ export default function Home() {
                 ["Two AI judges", "Independent marks, disagreements flagged for faculty"],
                 ["Faculty review", "Approve or override, with review time measured"],
                 ["Unique papers", "Each student draws a different variant"],
+                ["Adaptive testing", "IRT picks each later question to suit the student"],
+                ["Learner model", "A mastery map per student across every viva"],
+                ["Verified credential", "Shareable, tamper-evident record after faculty review"],
               ].map(([t, b]) => (
                 <div key={t} style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
                   <span style={{ width: 22, height: 22, borderRadius: 99, background: "#E4F3EC", color: "#1F7A57", display: "grid", placeItems: "center", flex: "none", fontWeight: 700, fontSize: 13, marginTop: 2 }}>✓</span>
@@ -101,5 +106,58 @@ export default function Home() {
       </section>
       <footer className="foot"><div className="wrap">EduEase research prototype · Team EduEase, NMIMS CDOE · Not for real exams yet: results stay on this device. · <a href={DECK_URL} target="_blank" rel="noopener">Project deck</a></div></footer>
     </>
+  );
+}
+
+// Activation: the five steps from a new teacher to a verified result, ticked from the data on this device,
+// and a guided demo that reaches the "aha" in about a minute with labelled sample data.
+function GetStarted({ d, tryIt }) {
+  const real = d.sessions.filter((s) => !s.sample);
+  const steps = [
+    ["Create an exam", d.exams.some((e) => !e.sample), "#/new"],
+    ["Run a student session", real.length > 0, null],
+    ["Review the evidence and decide", real.some((s) => s.status === "reviewed"), "#/review"],
+    ["Calibrate from your cohort", d.exams.some((e) => !e.sample && e.calibration), "#/exams"],
+    ["Issue a verified credential", real.some((s) => s.credentialAt), "#/review"],
+  ];
+  const done = steps.filter((x) => x[1]).length;
+  const demo = (path) => { addSampleCohort(); addSamplePilot(); go(path); };
+  const tour = [
+    ["Sit the exam as a student", "Write one answer, then face the adaptive viva.", () => tryIt()],
+    ["See the review queue", "Red flags first, keyboard shortcuts, one-click decisions.", () => demo("review")],
+    ["Open a learner's mastery map", "Every viva joined into one picture per student.", () => demo("learners")],
+    ["Check the pilot hypotheses", "H1 to H5 computed live, with confidence intervals.", () => demo("research")],
+    ["See the impact", "Students per faculty hour, ₹ saved, fairness audit.", () => demo("impact")],
+  ];
+  return (
+    <div className="grid2" style={{ marginTop: 20, gap: 20, alignItems: "start" }} id="getstarted">
+      <div className="card pad">
+        <div className="spread"><h3>Your setup</h3><span className="chip n num">{done} of {steps.length}</span></div>
+        <div className="bar" style={{ marginTop: 10 }}><i style={{ width: `${(done / steps.length) * 100}%`, background: "#1F7A57" }} /></div>
+        <ol className="stack" style={{ marginTop: 12, gap: 8, listStyle: "none", padding: 0 }}>
+          {steps.map(([t, ok, href]) => (
+            <li key={t} className="row" style={{ gap: 10 }}>
+              <span aria-hidden="true" style={{ width: 20, height: 20, borderRadius: 99, display: "grid", placeItems: "center", fontSize: 12, fontWeight: 700, background: ok ? "#E4F3EC" : "#EEF1F7", color: ok ? "#1F7A57" : "#8B94AD" }}>{ok ? "✓" : ""}</span>
+              {ok ? <span className="small muted" style={{ textDecoration: "line-through" }}>{t}</span> : href ? <a className="small" href={href}>{t}</a> : <button className="btn quiet sm" style={{ padding: 0 }} onClick={tryIt}>{t}</button>}
+            </li>
+          ))}
+        </ol>
+        <p className="tiny muted" style={{ marginTop: 10 }}>Ticks come from your own exams and sessions on this device, not the sample.</p>
+      </div>
+      <div className="card pad">
+        <h3>Guided demo, about a minute</h3>
+        <p className="tiny muted" style={{ marginTop: 4 }}>Steps 2 to 5 load a labelled sample cohort and pilot, marked “Sample” on every screen.</p>
+        <ol className="stack" style={{ marginTop: 12, gap: 8, paddingLeft: 0, listStyle: "none" }}>
+          {tour.map(([t, b, run], i) => (
+            <li key={t}>
+              <button className="card" onClick={run} style={{ width: "100%", textAlign: "left", padding: "10px 12px", cursor: "pointer", font: "inherit", color: "inherit", display: "flex", gap: 12, alignItems: "center" }}>
+                <span className="num" style={{ color: "#E8A33D", fontWeight: 700 }}>{i + 1}</span>
+                <span><b className="small">{t}</b><span className="tiny muted" style={{ display: "block" }}>{b}</span></span>
+              </button>
+            </li>
+          ))}
+        </ol>
+      </div>
+    </div>
   );
 }

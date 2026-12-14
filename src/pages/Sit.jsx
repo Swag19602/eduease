@@ -203,7 +203,7 @@ function Runner({ s, ex }) {
           {item.status === "write" ? (
             <Writer item={item} sid={s.id} idx={idx} onInsert={onInsert} onSubmit={(written, typing) => { if (typing.pastes) logPaste(typing.pasteChars); patchItem((x) => ({ ...x, written, typing, status: "assessing" })); }} />
           ) : (
-            <Viva item={item} ex={ex} busy={busy} onInsert={onInsert} onReply={(reply, timedOut, typing, voice) => {
+            <Viva item={item} ex={ex} busy={busy} onInsert={onInsert} extraTime={s.accommodation?.extraTime} onReply={(reply, timedOut, typing, voice) => {
               if (typing.pastes) logPaste(typing.pasteChars);
               patchItem((x) => { const tr = [...x.transcript]; tr[tr.length - 1] = { ...tr[tr.length - 1], reply, timedOut, voice: !!voice, ms: Date.now() - tr[tr.length - 1].askedAt, typing }; return { ...x, transcript: tr, status: "judging" }; });
             }} />
@@ -275,7 +275,7 @@ function Writer({ item, sid, idx, onSubmit, onInsert }) {
   );
 }
 
-function Viva({ item, ex, busy, onReply, onInsert }) {
+function Viva({ item, ex, busy, onReply, onInsert, extraTime }) {
   const tr = item.transcript || [];
   const pending = tr.length && tr[tr.length - 1].reply == null ? tr[tr.length - 1] : null;
   const end = useRef(null);
@@ -292,7 +292,7 @@ function Viva({ item, ex, busy, onReply, onInsert }) {
           {t.reply != null && <Bubble who="me" timedOut={t.timedOut} voice={t.voice}>{t.reply || "(no answer)"}</Bubble>}
         </div>
       ))}
-      {pending && <Composer key={tr.length} seconds={ex.settings.seconds} question={pending.question} onSend={onReply} onInsert={onInsert} />}
+      {pending && <Composer key={tr.length} seconds={Math.round(ex.settings.seconds * (extraTime || 1))} question={pending.question} onSend={onReply} onInsert={onInsert} />}
       {busy && !pending && <div className="row small muted" style={{ padding: "6px 4px" }}><Spinner dark /> {busy}</div>}
       <div ref={end} />
     </div>

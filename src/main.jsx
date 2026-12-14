@@ -14,6 +14,8 @@ import Review from "./pages/Review.jsx";
 import Settings from "./pages/Settings.jsx";
 import Learners from "./pages/Learners.jsx";
 import Research from "./pages/Research.jsx";
+import Impact from "./pages/Impact.jsx";
+import Verify, { Issue } from "./pages/Verify.jsx";
 import { useRoute } from "./lib/util.js";
 
 function App() {
@@ -31,6 +33,9 @@ function App() {
   else if (a === "settings") page = <Settings />;
   else if (a === "learners" || a === "learner") page = <Learners id={a === "learner" ? b : null} />;
   else if (a === "research") page = <Research />;
+  else if (a === "impact") page = <Impact />;
+  else if (a === "verify") page = <Verify key={b} param={b} />;
+  else if (a === "credential") page = <Issue id={b} />;
   else page = <Home />;
   return (
     <>

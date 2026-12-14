@@ -59,6 +59,7 @@ export default function Join({ code }) {
 function Lobby({ ex }) {
   const [name, setName] = useState("");
   const [agree, setAgree] = useState(false);
+  const [extra, setExtra] = useState(false);
   const [cam, setCam] = useState({ status: "idle", faces: 0 });
   const [step, setStep] = useState(1);
   const inv = ex.settings.invigilator;
@@ -80,7 +81,7 @@ function Lobby({ ex }) {
     }
     const s = {
       id: uid("ss_"), examId: ex.id, candidate: name.trim() || `Candidate ${String(n + 1).padStart(3, "0")}`,
-      startedAt: Date.now(), status: "in_progress", items, plan: { total: per, adaptive }, invig: { events: [], camera: inv ? cam.status : "off" }, review: null,
+      startedAt: Date.now(), status: "in_progress", items, plan: { total: per, adaptive }, accommodation: extra ? { extraTime: 1.5 } : null, invig: { events: [], camera: inv ? cam.status : "off" }, review: null,
     };
     db.saveSession(s);
     go("sit/" + s.id);
@@ -107,6 +108,12 @@ function Lobby({ ex }) {
           <label className="row" style={{ marginTop: 16, gap: 10, cursor: "pointer", flexWrap: "nowrap" }}>
             <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} style={{ width: 22, height: 22, flex: "none" }} />
             <span>I understand and agree to take part.</span>
+          </label>
+          <label className="small" style={{ display: "block", marginTop: 14 }}>Time for each follow-up
+            <select value={extra ? "1.5" : "1"} onChange={(e) => setExtra(e.target.value === "1.5")} aria-label="Time for each follow-up" style={{ marginTop: 4, maxWidth: 420 }}>
+              <option value="1">Standard: {ex.settings.seconds} seconds</option>
+              <option value="1.5">Approved accommodation: {Math.round(ex.settings.seconds * 1.5)} seconds (1.5×)</option>
+            </select>
           </label>
           <div className="row" style={{ justifyContent: "flex-end", marginTop: 18 }}>
             <button className="btn primary lg" disabled={!agree} onClick={() => (inv ? setStep(2) : start())}>{inv ? "Next: camera check" : "Start exam"}</button>

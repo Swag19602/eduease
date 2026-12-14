@@ -1,5 +1,7 @@
 import { summarise, EVENT_LABEL } from "./invigilator.js";
 import { avg } from "./util.js";
+import { db } from "./store.js";
+import { sharedIndex, styleShift } from "./forensics.js";
 
 export function sessionMetrics(s) {
   const items = (s.items || []).filter((i) => i.status === "done" || i.judges);
@@ -18,8 +20,12 @@ export function sessionMetrics(s) {
   if (inconsistent) flags.push({ key: "drift", tone: "r", text: "Drift at consistency check" });
   if (gap != null && gap >= 15) flags.push({ key: "judges", tone: "a", text: `Judges differ by ${Math.round(gap)}` });
   if (written != null && verified != null && written - verified >= 20) flags.push({ key: "gap", tone: "r", text: "Written score not backed by viva" });
+  const shared = sharedIndex(db.sessions())[s.id];
+  if (shared) flags.push({ key: "shared", tone: "r", text: `Answer ${Math.round(shared.sim * 100)}% the same as ${shared.with}` });
+  const shift = (s.items || []).map(styleShift).filter(Boolean).sort((a, b) => b.score - a.score)[0] || null;
+  if (shift?.flag) flags.push({ key: "style", tone: "a", text: "Writing style differs from viva replies" });
   const final = s.review?.finalScore ?? (verified != null ? Math.round(verified) : null);
-  return { written, verified, confidence, gap, pastes, inv, flags, final, risky: flags.some((f) => f.tone === "r") };
+  return { written, verified, confidence, gap, pastes, inv, flags, final, shared, shift, risky: flags.some((f) => f.tone === "r") };
 }
 
 function describeEvents(c) {

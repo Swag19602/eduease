@@ -8,6 +8,7 @@ const KKEY = "eduease.gemini.key";
 const empty = () => ({ exams: [], sessions: [] });
 
 function read() {
+  if (typeof localStorage === "undefined") return empty(); // node, for the logic tests
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return empty();
@@ -24,7 +25,7 @@ let channel = null;
 try { channel = new BroadcastChannel("eduease"); } catch { channel = null; }
 if (channel) channel.onmessage = () => { cache = read(); listeners.forEach((f) => f()); };
 // another tab changed the data, the settings or the Gemini key: refresh every view here too
-window.addEventListener("storage", (e) => {
+if (typeof window !== "undefined") window.addEventListener("storage", (e) => {
   if (e.key === KEY) cache = read();
   if ([KEY, SKEY, KKEY, null].includes(e.key)) listeners.forEach((f) => f());
 });

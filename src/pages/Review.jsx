@@ -6,6 +6,8 @@ import { sessionMetrics, statusChip } from "../lib/metrics.js";
 import { addSampleCohort } from "../lib/seed.js";
 import { learnerHref } from "../lib/learner.js";
 import { CONDITIONS } from "../lib/research.js";
+import { styleShift, SHIFT_MIN } from "../lib/forensics.js";
+import { issuable } from "../lib/credential.js";
 
 import { conceptP, verdict } from "../lib/planner.js";
 import { EVENT_LABEL, EVENT_SEVERITY } from "../lib/invigilator.js";
@@ -220,6 +222,7 @@ function Detail({ row, next }) {
           </div>
           <div className="row" style={{ gap: 4 }}>
             <a className="btn quiet sm" href={"#/report/" + s.id} title="Printable evidence report (p)">Report</a>
+            {issuable(s) && <a className="btn quiet sm" href={"#/credential/" + s.id} title="Shareable verified-understanding credential" id="issuecred">Credential</a>}
             <button className="btn quiet sm" onClick={() => go("review")} aria-label="Close">Close</button>
           </div>
         </div>
@@ -328,7 +331,31 @@ function Integrity({ s, it }) {
         <Stat k="Characters without typing" v={ty.insertChars ?? 0} />
         <Stat k="Integrity events" v={evs.length} />
       </div>
+      <Forensics s={s} it={it} />
       <p className="tiny muted">These are signals for a human to weigh, never an automatic fail.</p>
+    </div>
+  );
+}
+
+function Forensics({ s, it }) {
+  const m = sessionMetrics(s);
+  const sh = styleShift(it);
+  return (
+    <div style={{ background: "#FAFBFE", border: "1px solid #E3E7F0", borderRadius: 12, padding: 14 }} id="forensics">
+      <h4>Text forensics</h4>
+      <p className="small" style={{ marginTop: 6 }}>
+        {m.shared ? <>Shared answer: <b className="num">{Math.round(m.shared.sim * 100)}%</b> of three-word phrases match <a href={"#/review/" + m.shared.withId}>{m.shared.with}</a>'s answer to the same question.</> : "Shared answer: no close match with another student's answer to this question."}
+      </p>
+      {sh ? (
+        <>
+          <p className="small" style={{ marginTop: 6 }}>Style shift between written answer and own viva replies: <b className="num">{sh.score.toFixed(2)}</b> {sh.flag ? <span className="chip a">above {SHIFT_MIN}</span> : <span className="chip g">typical</span>} <span className="muted">(largest gap: {sh.top})</span></p>
+          <table style={{ marginTop: 6 }}>
+            <thead><tr><th className="tiny">Feature</th><th className="r tiny">Written</th><th className="r tiny">Replies</th></tr></thead>
+            <tbody>{[["Words per sentence", "sentLen", 1], ["Letters per word", "wordLen", 1], ["Vocabulary range", "ttr", 2], ["Long words", "longShare", 0]].map(([l, k, dp]) => <tr key={k}><td className="small">{l}</td><td className="r num">{k === "longShare" ? Math.round(sh.written[k] * 100) + "%" : sh.written[k].toFixed(dp)}</td><td className="r num">{k === "longShare" ? Math.round(sh.replies[k] * 100) + "%" : sh.replies[k].toFixed(dp)}</td></tr>)}</tbody>
+          </table>
+        </>
+      ) : <p className="small muted" style={{ marginTop: 6 }}>Style shift: not enough of the student's own typed or spoken replies to compare (needs about 20 words).</p>}
+      <p className="tiny muted" style={{ marginTop: 6 }}>Weak signals: people write more carefully than they speak. Use them to decide whether to ask in person.</p>
     </div>
   );
 }

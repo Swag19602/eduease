@@ -36,6 +36,7 @@ export default function Palette() {
       { k: "Page", t: "Cohort insights", hint: "charts", run: () => go("review/insights") },
       { k: "Page", t: "Learners", hint: "mastery map", run: () => go("learners") },
       { k: "Page", t: "Pilot study", hint: "hypotheses H1 to H5", run: () => go("research") },
+      { k: "Page", t: "Impact and ROI", hint: "North Star, funnel, fairness audit", run: () => go("impact") },
       { k: "Page", t: "Settings and Gemini key", run: () => go("settings") },
       { k: "Action", t: "Set up a new exam", run: () => go("new") },
       { k: "Action", t: "Try the sample exam as a student", run: () => go("join/" + addSampleExam().code) },

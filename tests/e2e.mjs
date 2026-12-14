@@ -591,6 +591,64 @@ test("adaptive exam, survey, calibration, learner model and pilot study pages", 
   return errors;
 });
 
+test("forensics and impact maths: shared answers, style shift, funnel, ROI", async () => {
+  const F = await import("../src/lib/forensics.js");
+  const I = await import("../src/lib/impact.js");
+  const plain = "The rise is 25% because the change is divided by the starting value. The fall back is only 20% because the same change is now divided by the larger new value. Equal changes in rupees give unequal percentages because the base is different each time.";
+  const ai = "The percentage increase is calculated relative to the initial value, yielding a twenty-five percent rise, whereas the subsequent decline is computed against the elevated base of fifty thousand rupees, producing a comparatively smaller twenty percent decrease. Consequently, symmetrical absolute changes generate asymmetrical proportional changes owing to the differing denominators.";
+  const own = [{ reply: "I divided the change by the original figure, the one before the change, because a percentage change is always relative to where you started." }, { reply: "After the rise the starting point is larger, so the same rupee change is a smaller share of it. That is why the fall is a smaller percentage." }];
+  expect(!F.styleShift({ written: plain, transcript: own }).flag, "a student's own plain answer should not be flagged for style");
+  expect(F.styleShift({ written: ai, transcript: own }).flag, "an AI-styled answer against plain replies should be flagged");
+  const mk = (id, text, sample = false) => ({ id, candidate: id, sample, items: [{ qid: "q1", written: text }] });
+  const idx = F.sharedIndex([mk("a", plain), mk("b", plain.replace("rupees", "money")), mk("c", ai)]);
+  expect(idx.a?.with === "b" && idx.b?.with === "a" && !idx.c, "near-identical answers should be matched, a different one not: " + JSON.stringify(idx));
+  expect(!F.sharedIndex([mk("x", plain, true), mk("y", plain, true)]).x, "two sample sessions should never be compared");
+  const r = I.roi({ students: 300, facultyPerHour: 1500, manualMin: 20, reviewMin: 3, followups: 2, rupeesPerCall: 0.15 });
+  expect(r.manualHours === 100 && r.eduHours === 15, "300 students: 100 manual hours (poster) against 15: " + JSON.stringify(r));
+  expect(I.inrShort(150000) === "₹1.50 lakh" && I.inrShort(25000000) === "₹2.50 crore", "money in lakh and crore");
+});
+
+test("product: impact page, credential issue and tamper check, extra time, guided demo", async (b) => {
+  const { page, errors, ctx } = await newPage(b);
+  await page.goto(BASE);
+  await page.locator("#getstarted").getByRole("button", { name: /See the impact/ }).click();
+  await page.locator("#northstar").waitFor();
+  expect(/\d/.test(await page.locator("#northstar .num").first().innerText()), "the North Star should show a number with sample data");
+  await page.locator("#funnel").getByText("Faculty decision", { exact: true }).waitFor();
+  expect(/lakh|₹/.test(await page.locator("#roisaved").innerText()), "the ROI line should show rupees");
+  await page.locator("#audit").getByText("Papers are equally hard").waitFor();
+  // credential from a reviewed sample session: intact, then altered when the link is edited
+  const sid = await page.evaluate(() => JSON.parse(localStorage.getItem("eduease.data.v1")).sessions.find((s) => s.sample && s.pilot && s.review?.decision === "approve").id);
+  await page.goto(BASE + "#/review/" + sid);
+  await page.locator("#issuecred").click();
+  await page.locator('#verifystate[data-state="intact"]').waitFor({ timeout: 10000 });
+  await page.getByText("Sample, not a real result").waitFor();
+  const url = page.url(), [body, fp] = url.split("#/verify/")[1].split(".");
+  const rec = await page.evaluate((x) => JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(x.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)))), body);
+  rec.final = 99;
+  const forged = await page.evaluate((r) => btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(r)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""), rec);
+  await page.goto(BASE + "#/verify/" + forged + "." + fp);
+  await page.locator('#verifystate[data-state="altered"]').waitFor({ timeout: 10000 });
+  // the integrity tab shows text forensics
+  await page.goto(BASE + "#/review/" + sid);
+  await page.getByRole("tab", { name: "Integrity" }).click();
+  await page.locator("#forensics").waitFor();
+  // extra time: the viva timer starts at 1.5 times the exam's seconds
+  const code = await page.evaluate(() => { const d = JSON.parse(localStorage.getItem("eduease.data.v1")); const e = d.exams.find((x) => x.sample); e.settings.invigilator = false; localStorage.setItem("eduease.data.v1", JSON.stringify(d)); return e.code; });
+  await page.reload();
+  await page.goto(BASE + "#/join/" + code);
+  await page.fill("#nm", "Extra Time Student");
+  await page.check('input[type="checkbox"]');
+  await page.selectOption('select[aria-label="Time for each follow-up"]', "1.5");
+  await page.getByRole("button", { name: "Start exam" }).click();
+  await page.locator('textarea[aria-label="Your written answer"]').waitFor();
+  const s = await page.evaluate(() => JSON.parse(localStorage.getItem("eduease.data.v1")).sessions.find((x) => x.candidate === "Extra Time Student"));
+  expect(s?.accommodation?.extraTime === 1.5, "the session should record the extra-time accommodation");
+  for (const w of [1366, 390]) { await page.setViewportSize({ width: w, height: 860 }); for (const r2 of ["#/impact", "#/", "#/verify/" + body + "." + fp]) { await page.goto(BASE + r2); await page.waitForTimeout(250); expect(await noHorizontalOverflow(page), `${r2.slice(0, 12)} overflows at ${w}px`); } }
+  await ctx.close();
+  return errors;
+});
+
 const fakeArgs = (video) => ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", ...(video ? ["--use-file-for-fake-video-capture=" + video] : [])];
 let failed = 0;
 for (const t of tests) {

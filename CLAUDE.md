@@ -67,6 +67,9 @@ src/lib/irt.js            L2 adaptive testing: 2PL IRT fit, ability (EAP), next 
 src/lib/learner.js        L6 learner model: mastery map per student across sessions, study plan
 src/lib/research.js       pilot study: hypotheses H1 to H5 (weighted kappa, correlations, flag rates, ratings, review time)
 src/lib/stats.js          seeded random numbers, kappa, Pearson r, bootstrap
+src/lib/forensics.js      shared answers between students (3-gram Jaccard) and style shift between written answer and viva replies
+src/lib/impact.js         North Star (verified students per faculty hour), funnel, ROI in ₹, quality and fairness audit
+src/lib/credential.js     verified-understanding credential: record in the link plus a SHA-256 fingerprint (tamper-evident, not signed)
 src/pages/Setup.jsx       exam wizard (topic, generate, review, publish; measures setup time)
 src/pages/ExamDetail.jsx  bank editor, join code, QR, start session
 src/pages/Join.jsx        code entry, consent, camera check
@@ -76,6 +79,8 @@ src/pages/Settings.jsx    Gemini key and model, invigilator self-test, demo togg
 src/pages/Learners.jsx    #/learners and #/learner/:name, mastery map and study plan
 src/pages/Research.jsx    #/research, the pilot study page; sample pilot from addSamplePilot() in seed.js (labelled Sample)
 src/components/Calibration.jsx  cohort calibration panel on the exam page
+src/pages/Impact.jsx      #/impact, impact, ROI planner and audit
+src/pages/Verify.jsx      #/credential/:sessionId issues, #/verify/:record.fingerprint shows and checks
 tests/e2e.mjs             end-to-end suite (plain Playwright, no test framework)
 ```
 
