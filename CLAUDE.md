@@ -70,6 +70,10 @@ src/lib/stats.js          seeded random numbers, kappa, Pearson r, bootstrap
 src/lib/forensics.js      shared answers between students (3-gram Jaccard) and style shift between written answer and viva replies
 src/lib/impact.js         North Star (verified students per faculty hour), funnel, ROI in ₹, quality and fairness audit
 src/lib/credential.js     verified-understanding credential: record in the link plus a SHA-256 fingerprint (tamper-evident, not signed)
+src/lib/ml.js             AI-assistance risk model: logistic regression on behavioural features, stratified k-fold CV, AUC, ROC, model card data
+src/lib/simlab.js         planner simulator with every parameter exposed; matches the live planner at defaults (tested)
+src/lib/talent.js         skill search for employers: TF-IDF cosine over concepts, reviewed sessions only
+src/lib/plans.js          business model plans (Section 10 of the project document), roles, usage and gross margin
 src/pages/Setup.jsx       exam wizard (topic, generate, review, publish; measures setup time)
 src/pages/ExamDetail.jsx  bank editor, join code, QR, start session
 src/pages/Join.jsx        code entry, consent, camera check
@@ -81,6 +85,10 @@ src/pages/Research.jsx    #/research, the pilot study page; sample pilot from ad
 src/components/Calibration.jsx  cohort calibration panel on the exam page
 src/pages/Impact.jsx      #/impact, impact, ROI planner and audit
 src/pages/Verify.jsx      #/credential/:sessionId issues, #/verify/:record.fingerprint shows and checks
+src/pages/Lab.jsx         #/lab (risk model, model card) and #/lab/planner (simulator)
+src/pages/Talent.jsx      #/talent, ranked verified learners and a shortlist
+src/pages/Workspace.jsx   #/workspace (organisation, usage, roles, DPDP privacy, audit log) and #/pricing
+src/pages/Present.jsx     #/present/:n, presenter mode for the symposium
 tests/e2e.mjs             end-to-end suite (plain Playwright, no test framework)
 ```
 

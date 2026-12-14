@@ -75,6 +75,12 @@ export default function Home() {
 
           <GetStarted d={d} tryIt={tryIt} />
 
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(170px,1fr))", gap: 12, marginTop: 20 }} id="explore">
+            {[["#/present", "Presenter mode", "The project story in nine screens"], ["#/impact", "Impact", "Students per faculty hour, ₹ saved"], ["#/lab", "AI lab", "Risk model, ROC, planner simulator"], ["#/talent", "Talent", "Search verified skills"], ["#/research", "Pilot study", "H1 to H5, live"], ["#/workspace", "Workspace", "Plan, people, privacy, audit"]].map(([h, t, b]) => (
+              <a key={h} href={h} className="card" style={{ padding: "14px 16px", textDecoration: "none", color: "inherit" }}><b>{t}</b><span className="tiny muted" style={{ display: "block", marginTop: 2 }}>{b}</span></a>
+            ))}
+          </div>
+
           <div className="card pad" style={{ marginTop: 20 }}>
             <div className="spread">
               <div>

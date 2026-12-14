@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { toast } from "./ui.jsx";
-import { db } from "../lib/store.js";
+import { db, audit } from "../lib/store.js";
 import { calibrate, difficultyLabel, separationLabel, itemKey, MIN_COHORT } from "../lib/irt.js";
 import { fmtDate } from "../lib/util.js";
 
@@ -10,7 +10,7 @@ export default function Calibration({ ex, sessions }) {
   const cal = ex.calibration;
   const shown = cal || preview;
   const enough = preview.n >= MIN_COHORT;
-  const apply = () => { db.saveExam({ ...ex, calibration: preview }); toast(`Calibrated from ${preview.n} sessions. New sessions use it now.`); };
+  const apply = () => { audit("Calibration applied", `${ex.code} · ${preview.n} sessions`); db.saveExam({ ...ex, calibration: preview }); toast(`Calibrated from ${preview.n} sessions. New sessions use it now.`); };
   const reset = () => { const { calibration, ...rest } = ex; db.saveExam(rest); toast("Calibration removed. New sessions use the default starting point."); };
   const name = (cid) => ex.concepts.find((c) => c.id === cid)?.name || cid;
   const sample = sessions.some((s) => s.sample && s.examId === ex.id);

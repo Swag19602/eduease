@@ -43,8 +43,9 @@ export function hypotheses(rows) {
   const stu = rows.map((r) => r.s.survey).filter((x) => x?.fair != null);
   const fac = rows.map((r) => r.s.review?.rating).filter((x) => x?.fair != null);
   const parts = { studentFair: mean(stu.map((x) => x.fair)), studentUseful: mean(stu.map((x) => x.useful)), facultyFair: mean(fac.map((x) => x.fair)), facultyUseful: mean(fac.map((x) => x.useful)) };
+  const statements = ["fair", "useful", "f3", "f4", "f5"].map((k) => { const v = rows.map((r) => r.s.survey?.[k]).filter((x) => x != null); const mu = mean(v); return { key: k, n: v.length, mean: mu, sd: v.length > 1 ? Math.sqrt(v.reduce((a, x) => a + (x - mu) ** 2, 0) / (v.length - 1)) : null }; });
   const vals = Object.values(parts).filter((x) => x != null);
-  const H4 = { id: "H4", claim: "Students and faculty rate it fair and useful: mean ≥ 3.5 of 5", n: Math.min(stu.length, fac.length), nStudents: stu.length, nFaculty: fac.length, parts, value: vals.length ? Math.min(...vals) : null, status: status(vals.length === 4 && Math.min(...vals) >= 3.5, Math.min(stu.length, fac.length), MIN_N.h4) };
+  const H4 = { id: "H4", claim: "Students and faculty rate it fair and useful: mean ≥ 3.5 of 5", n: Math.min(stu.length, fac.length), nStudents: stu.length, nFaculty: fac.length, parts, statements, value: vals.length ? Math.min(...vals) : null, status: status(vals.length === 4 && Math.min(...vals) >= 3.5, Math.min(stu.length, fac.length), MIN_N.h4) };
 
   // H5: faculty review time falls under 5 minutes per student
   const ms = rows.map((r) => r.s.review?.ms).filter((x) => x != null);
@@ -54,9 +55,16 @@ export function hypotheses(rows) {
   return [H1, H2, H3, H4, H5];
 }
 
+// One row per participant, with the columns of the project document's data dictionary (Appendix B).
+export const DICTIONARY = ["participant_id", "condition", "question_id", "variant", "written_score", "p_prior", "p_written", "p_fu1", "p_fu2", "p_fu3", "followups", "stop_reason", "final_confidence", "planner_verdict", "judge_a", "judge_b", "verified_score", "ai_verdict", "pastes", "drift", "flags", "flagged", "faculty_score", "faculty_verdict", "review_minutes", "f1", "f2", "f3", "f4", "f5", "sample"];
+const v3 = (score) => (score == null ? "" : band(score) + 1); // 3 verified, 2 partly, 1 not
 export function pilotCsv(rows) {
-  const head = ["participant", "condition", "written", "verified", "faculty_viva", "ai_band", "faculty_band", "flagged", "review_seconds", "student_fair", "student_useful", "faculty_fair", "faculty_useful", "sample"];
-  const lines = rows.map(({ s, m, fv, cond }) => [s.candidate, cond || "", r(m.written), r(m.verified), fv ?? "", m.verified != null ? BANDS[band(m.verified)] : "", fv != null ? BANDS[band(fv)] : "", m.risky ? "yes" : "no", s.review?.ms ? Math.round(s.review.ms / 1000) : "", s.survey?.fair ?? "", s.survey?.useful ?? "", s.review?.rating?.fair ?? "", s.review?.rating?.useful ?? "", s.sample ? "yes" : ""]);
-  return [head, ...lines].map((x) => x.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
+  const lines = rows.map(({ s, m, fv, cond }) => {
+    const it = s.items[0] || {}, traj = it.traj || [], p = (i) => (traj[i] ? traj[i].p.toFixed(3) : "");
+    const fc = traj.length ? traj[traj.length - 1].p : null;
+    const drift = (it.transcript || []).some((t) => t.mode === "consistency" && t.judge?.consistent === false);
+    return [s.candidate, cond === "assisted" ? "AI-assisted" : cond === "honest" ? "Own work" : "", it.qid, it.variantId, r(m.written), p(0), p(1), p(2), p(3), p(4), (it.transcript || []).length, it.stopReason || "", fc != null ? fc.toFixed(3) : "", fc == null ? "" : fc >= 0.85 ? 3 : fc <= 0.15 ? 1 : 2, it.judges?.A?.score ?? "", it.judges?.B?.score ?? "", r(m.verified), v3(m.verified), m.pastes, drift ? "Yes" : "No", m.flags.map((f) => f.text).join("; "), m.risky ? "Yes" : "No", fv ?? "", v3(fv), s.review?.ms ? (s.review.ms / 60000).toFixed(1) : "", s.survey?.fair ?? "", s.survey?.useful ?? "", s.survey?.f3 ?? "", s.survey?.f4 ?? "", s.survey?.f5 ?? "", s.sample ? "yes" : ""];
+  });
+  return [DICTIONARY, ...lines].map((x) => x.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
 }
 const r = (x) => (x == null ? "" : Math.round(x));

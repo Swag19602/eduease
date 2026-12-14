@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ConfidenceChart, Meter, Rating, toast, typingInField } from "../components/ui.jsx";
 import Insights from "../components/Insights.jsx";
-import { db, useDB } from "../lib/store.js";
+import { db, useDB, audit } from "../lib/store.js";
 import { sessionMetrics, statusChip } from "../lib/metrics.js";
 import { addSampleCohort } from "../lib/seed.js";
 import { learnerHref } from "../lib/learner.js";
 import { CONDITIONS } from "../lib/research.js";
 import { styleShift, SHIFT_MIN } from "../lib/forensics.js";
 import { issuable } from "../lib/credential.js";
+import { riskModel, explainRisk } from "../lib/ml.js";
 
 import { conceptP, verdict } from "../lib/planner.js";
 import { EVENT_LABEL, EVENT_SEVERITY } from "../lib/invigilator.js";
@@ -190,6 +191,7 @@ function Detail({ row, next }) {
     opened.current = Date.now();
     const finalScore = decision === "viva" ? null : decision === "approve" ? (m.verified != null ? Math.round(m.verified) : null) : Math.max(0, Math.min(100, Math.round(Number(score) || 0)));
     db.patchSession(s.id, (x) => { x.review = { ...(x.review || {}), decision, finalScore, note, ms, at: Date.now() }; x.status = "reviewed"; return x; });
+    audit(decision === "viva" ? "Called for in-person viva" : decision === "approve" ? "Approved verified mark" : "Set faculty mark", `${s.candidate}${finalScore != null ? ` · ${finalScore}` : ""}`);
     const msg = decision === "viva" ? "Marked for an in-person viva." : `Saved. Final mark ${finalScore}.`;
     setSaved(msg);
     if (advance && next) { toast(`${msg.replace(/\.$/, "")} for ${s.candidate}. Next: ${next.s.candidate}.`); go("review/" + next.s.id); }
@@ -238,6 +240,7 @@ function Detail({ row, next }) {
         )}
         {it.pick && <p className="tiny muted" style={{ marginTop: 6 }}>Chosen by adaptive testing. {it.pick.why}</p>}
         {bias != null && m.verified != null && <p className="tiny" style={{ marginTop: 8, color: "#1E2761" }} id="calsuggest">Calibrated suggestion: <b className="num">{Math.max(0, Math.min(100, Math.round(m.verified + bias)))}</b> (verified {Math.round(m.verified)}, your cohort's faculty offset {bias > 0 ? "+" : ""}{bias}).</p>}
+        <RiskLine s={s} />
         {m.flags.length > 0 && <div className="row" style={{ gap: 6, marginTop: 12 }}>{m.flags.map((f) => <span key={f.key} className={"chip " + f.tone}>{f.text}</span>)}</div>}
         <div className="seg" style={{ marginTop: 16 }} role="tablist">
           {[["evidence", "Evidence"], ["transcript", "Transcript"], ["integrity", "Integrity"], ["judges", "Judges"]].map(([k2, l]) => <button key={k2} role="tab" aria-selected={tab === k2} className={tab === k2 ? "on" : ""} onClick={() => setTab(k2)}>{l}</button>)}
@@ -416,5 +419,19 @@ function Pilot({ s }) {
         </div>
       )}
     </div>
+  );
+}
+
+function RiskLine({ s }) {
+  const d = useDB();
+  const t = riskModel(d.sessions);
+  const r = explainRisk(t, s);
+  if (!r) return null;
+  const tone = r.p >= 0.7 ? "#C4453C" : r.p >= 0.4 ? "#9a6212" : "#1F7A57";
+  return (
+    <p className="tiny" style={{ marginTop: 8 }} id="riskline">
+      <a href="#/lab" style={{ color: tone, fontWeight: 600 }}>AI-assistance risk {Math.round(r.p * 100)}%</a>
+      <span className="muted"> · model trained on {t.n} labelled pilot sessions{t.anySample ? " (sample)" : ""}, cross-validated AUC {t.cv.auc.toFixed(2)}{r.top.length ? `. Driven by: ${r.top.map((x) => x.label.toLowerCase()).join(", ")}` : ""}. A signal, not a verdict.</span>
+    </p>
   );
 }

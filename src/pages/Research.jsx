@@ -5,6 +5,8 @@ import { db, useDB } from "../lib/store.js";
 import { pilotRows, hypotheses, pilotCsv, BANDS, MIN_N } from "../lib/research.js";
 import { addSamplePilot } from "../lib/seed.js";
 import { download, fmtMin } from "../lib/util.js";
+import { STATEMENTS } from "./Sit.jsx";
+const STATEMENT_TEXT = STATEMENTS.map((x) => x[1]);
 
 const STATUS = { supported: ["g", "Supported"], not_supported: ["r", "Not supported"], pending: ["", "Not enough data yet"] };
 const f2 = (x) => (x == null ? "–" : x.toFixed(2));
@@ -102,6 +104,12 @@ function Hyp({ h }) {
             <Big v={f2(h.parts.studentUseful)} k="Students: useful" />
             <Big v={`${f2(h.parts.facultyFair)} / ${f2(h.parts.facultyUseful)}`} k="Faculty: fair / useful" sub={`${h.nFaculty} ratings · target 3.5 each`} />
           </div>
+        )}
+        {h.id === "H4" && h.statements.some((x) => x.n) && (
+          <table style={{ marginTop: 12 }} aria-label="Feedback statements">
+            <thead><tr><th className="tiny">Student statement</th><th className="r tiny">n</th><th className="r tiny">Mean</th><th className="r tiny">SD</th></tr></thead>
+            <tbody>{h.statements.map((x, i) => <tr key={x.key}><td className="small">f{i + 1}. {STATEMENT_TEXT[i]}</td><td className="r num">{x.n}</td><td className="r num">{f2(x.mean)}</td><td className="r num">{f2(x.sd)}</td></tr>)}</tbody>
+          </table>
         )}
         {h.id === "H5" && (
           <div className="grid3" style={{ gap: 14 }}>

@@ -125,7 +125,8 @@ export function addSamplePilot(n = 30) {
     const meanMastery = q.conceptIds.reduce((acc, c) => acc + mastery(belief, c), 0) / q.conceptIds.length;
     const A = Math.round(Math.max(0, Math.min(100, 100 * (0.7 * replyMean + 0.3 * meanMastery) + N(0, 4))));
     const B = Math.round(Math.max(0, Math.min(100, A + N(0, 6))));
-    const pastes = assisted && rand() < 0.6 ? 1 + Math.floor(rand() * 3) : 0;
+    // most AI users paste, some retype the answer by hand; a few honest students paste their own notes
+    const pastes = assisted ? (rand() < 0.55 ? 1 + Math.floor(rand() * 3) : 0) : rand() < 0.12 ? 1 : 0;
     const start = t0 + k * 1000 * 60 * 35;
     const events = [];
     for (let i = 0; i < pastes; i++) events.push({ t: start + 90000 + i * 30000, type: "paste", detail: "Sample" });
@@ -140,7 +141,7 @@ export function addSamplePilot(n = 30) {
       id: uid("ss_"), sample: true, examId: ex.id, candidate: `Pilot P${String(k + 1).padStart(2, "0")}`, startedAt: start, finishedAt: start + 600000, status: "reviewed",
       items: [{
         qid: q.id, variantId: variant.id, variantText: variant.text, written: WRITTEN[q.id] || "",
-        typing: { keys: pastes ? 30 : 300, pastes, pasteChars: pastes ? 240 : 0, firstKeyMs: pastes ? 2000 : 8000, ms: pastes ? 70000 : 250000 },
+        typing: { keys: pastes ? 30 + Math.round(rand() * 80) : 200 + Math.round(rand() * 200), pastes, pasteChars: pastes ? 120 + Math.round(rand() * 300) : 0, firstKeyMs: Math.round((assisted ? 2500 : 4000) + rand() * 9000), ms: Math.round((pastes ? 70000 : 180000) + rand() * 120000) },
         assess: { writtenScore: Math.round(100 * wq), summary: "Sample assessment.", perConcept: [] },
         belief, traj, transcript,
         judges: { A: { judge: "A", score: A, dims: dimsFor(A), verdict: vd(A), rationale: "Sample: simulated pilot mark.", quotes: [], model: "sample" }, B: { judge: "B", score: B, dims: dimsFor(B), verdict: vd(B), rationale: "Sample: simulated pilot mark.", quotes: [], model: "sample" } },
@@ -148,7 +149,7 @@ export function addSamplePilot(n = 30) {
       }],
       invig: { events },
       review: { decision, finalScore: decision === "approve" ? Math.round((A + B) / 2) : fv, note: "", ms: reviewMs, at: start + 3600000, rating: { fair: rate(4), useful: rate(4.2) } },
-      survey: { fair: rate(assisted ? 3.6 : 4), useful: rate(3.9) },
+      survey: { fair: rate(assisted ? 3.6 : 4), useful: rate(3.9), f3: rate(4.1), f4: rate(3.5), f5: rate(3.6) },
       pilot: { condition: assisted ? "assisted" : "honest", facultyViva: fv, sample: true },
     });
   }

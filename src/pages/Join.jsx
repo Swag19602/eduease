@@ -81,7 +81,7 @@ function Lobby({ ex }) {
     }
     const s = {
       id: uid("ss_"), examId: ex.id, candidate: name.trim() || `Candidate ${String(n + 1).padStart(3, "0")}`,
-      startedAt: Date.now(), status: "in_progress", items, plan: { total: per, adaptive }, accommodation: extra ? { extraTime: 1.5 } : null, invig: { events: [], camera: inv ? cam.status : "off" }, review: null,
+      startedAt: Date.now(), consentAt: Date.now(), status: "in_progress", items, plan: { total: per, adaptive }, accommodation: extra ? { extraTime: 1.5 } : null, invig: { events: [], camera: inv ? cam.status : "off" }, review: null,
     };
     db.saveSession(s);
     go("sit/" + s.id);

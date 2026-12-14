@@ -45,6 +45,7 @@ export const db = {
   examByCode: (code) => cache.exams.find((e) => e.code.toUpperCase() === String(code || "").trim().toUpperCase()),
   session: (id) => cache.sessions.find((s) => s.id === id),
   saveExam(exam) {
+    if (!cache.exams.some((e) => e.id === exam.id) && !exam.sample) audit("Exam created", `${exam.code} · ${exam.title}`);
     const exams = cache.exams.some((e) => e.id === exam.id) ? cache.exams.map((e) => (e.id === exam.id ? exam : e)) : [exam, ...cache.exams];
     write({ ...cache, exams });
   },
@@ -106,4 +107,21 @@ export function setKey(k) {
 export function aiMode() {
   const s = getSettings();
   return getKey() && !s.offline ? "live" : "offline";
+}
+
+/* workspace (organisation, plan, members) and an audit log of consequential actions */
+const OKEY = "eduease.org.v1", AKEY = "eduease.audit.v1";
+const orgDefaults = { name: "My institution", segment: "university", members: [{ name: "You", role: "Admin" }], retentionDays: 0 };
+export function getOrg() { try { return { ...orgDefaults, ...(JSON.parse(localStorage.getItem(OKEY) || "{}")) }; } catch { return { ...orgDefaults }; } }
+export function setOrg(patch) {
+  const next = { ...getOrg(), ...patch };
+  try { localStorage.setItem(OKEY, JSON.stringify(next)); } catch {}
+  listeners.forEach((f) => f());
+  return next;
+}
+export function getAudit() { try { return JSON.parse(localStorage.getItem(AKEY) || "[]"); } catch { return []; } }
+export function audit(action, detail = "") {
+  if (typeof localStorage === "undefined") return;
+  const who = getOrg().members.find((m) => m.role === "Admin")?.name || "You";
+  try { localStorage.setItem(AKEY, JSON.stringify([{ t: Date.now(), who, action, detail }, ...getAudit()].slice(0, 500))); } catch {}
 }

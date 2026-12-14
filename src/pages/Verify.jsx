@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Logo, QR, Spinner, toast } from "../components/ui.jsx";
-import { db, useDB } from "../lib/store.js";
+import { db, useDB, audit } from "../lib/store.js";
 import { check, credentialLink, issuable } from "../lib/credential.js";
 
 // #/credential/:sessionId issues (builds the link and opens it); #/verify/:record.fingerprint shows and checks it.
@@ -13,7 +13,7 @@ export function Issue({ id }) {
     if (!s) return;
     if (!issuable(s)) { setErr("A credential can be issued only after a faculty member approves or sets the final mark."); return; }
     credentialLink(s, ex).then(({ hash }) => {
-      if (!s.credentialAt) db.patchSession(s.id, (x) => { x.credentialAt = Date.now(); return x; });
+      if (!s.credentialAt) { audit("Credential issued", s.candidate); } if (!s.credentialAt) db.patchSession(s.id, (x) => { x.credentialAt = Date.now(); return x; });
       location.replace("#/" + hash);
     }).catch(() => setErr("This browser could not compute the fingerprint. Open the site over HTTPS."));
   }, [s?.id]); // eslint-disable-line

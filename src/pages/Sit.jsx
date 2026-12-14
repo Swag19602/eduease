@@ -469,18 +469,31 @@ function Result({ s, ex }) {
   );
 }
 
+export const STATEMENTS = [
+  ["fair", "The follow-up questions were a fair test of my understanding."],
+  ["useful", "This format was useful for showing what I know."],
+  ["f3", "The questions were clear."],
+  ["f4", "The time for each follow-up was enough."],
+  ["f5", "I would be comfortable with this format in a real exam."],
+];
 function Survey({ s }) {
   const sv = s.survey || {};
   const set = (k, v) => db.patchSession(s.id, (x) => { x.survey = { ...(x.survey || {}), [k]: v, at: Date.now() }; return x; });
+  const [liked, setLiked] = useState(sv.liked || "");
+  const [change, setChange] = useState(sv.change || "");
+  const all = STATEMENTS.every(([k]) => sv[k]);
   return (
     <div className="card pad" style={{ marginTop: 18 }} id="survey">
-      <h3>Two quick questions</h3>
-      <p className="small muted" style={{ marginTop: 4 }}>Optional and anonymous to the marking: your answers never change your mark. 1 is strongly disagree, 5 is strongly agree.</p>
+      <h3>Your feedback, about two minutes</h3>
+      <p className="small muted" style={{ marginTop: 4 }}>Optional. It never changes your mark. 1 is strongly disagree, 5 is strongly agree.</p>
       <div className="stack" style={{ marginTop: 12, gap: 10 }}>
-        <Rating label="The follow-up questions were a fair test of my understanding." value={sv.fair} onPick={(v) => set("fair", v)} name="fair" />
-        <Rating label="This format was useful for showing what I know." value={sv.useful} onPick={(v) => set("useful", v)} name="useful" />
+        {STATEMENTS.map(([k, t]) => <Rating key={k} label={t} value={sv[k]} onPick={(v) => set(k, v)} name={k} />)}
       </div>
-      {sv.fair && sv.useful && <p className="small" style={{ marginTop: 10, color: "#1F7A57" }}>Thank you. Saved.</p>}
+      <div className="grid2" style={{ marginTop: 12, gap: 10 }}>
+        <label className="small">What worked well?<textarea rows={2} value={liked} onChange={(e) => setLiked(e.target.value)} onBlur={() => set("liked", liked.trim())} aria-label="What worked well?" style={{ marginTop: 4, minHeight: 60 }} /></label>
+        <label className="small">What should change?<textarea rows={2} value={change} onChange={(e) => setChange(e.target.value)} onBlur={() => set("change", change.trim())} aria-label="What should change?" style={{ marginTop: 4, minHeight: 60 }} /></label>
+      </div>
+      {all && <p className="small" style={{ marginTop: 10, color: "#1F7A57" }}>Thank you. Saved.</p>}
     </div>
   );
 }

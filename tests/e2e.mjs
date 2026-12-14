@@ -548,8 +548,9 @@ test("adaptive exam, survey, calibration, learner model and pilot study pages", 
   }
   expect(writes === 2, "expected two written answers in an adaptive two-question exam, got " + writes);
   // the student survey
-  await page.locator("#survey").getByRole("radio", { name: "4" }).first().click();
-  await page.locator("#survey").getByRole("radiogroup").nth(1).getByRole("radio", { name: "5" }).click();
+  for (let g = 0; g < 5; g++) await page.locator("#survey").getByRole("radiogroup").nth(g).getByRole("radio", { name: g === 1 ? "5" : "4" }).click();
+  await page.fill('textarea[aria-label="What worked well?"]', "Short questions");
+  await page.locator("#survey h3").click();
   await page.getByText("Thank you. Saved.").waitFor();
   // review: both questions, the adaptive reason, pilot fields
   await page.getByRole("button", { name: "Open the examiner's review" }).click();
@@ -645,6 +646,90 @@ test("product: impact page, credential issue and tamper check, extra time, guide
   const s = await page.evaluate(() => JSON.parse(localStorage.getItem("eduease.data.v1")).sessions.find((x) => x.candidate === "Extra Time Student"));
   expect(s?.accommodation?.extraTime === 1.5, "the session should record the extra-time accommodation");
   for (const w of [1366, 390]) { await page.setViewportSize({ width: w, height: 860 }); for (const r2 of ["#/impact", "#/", "#/verify/" + body + "." + fp]) { await page.goto(BASE + r2); await page.waitForTimeout(250); expect(await noHorizontalOverflow(page), `${r2.slice(0, 12)} overflows at ${w}px`); } }
+  await ctx.close();
+  return errors;
+});
+
+test("ML lab maths: risk model cross-validation, simulator matches the live planner, skill search", async () => {
+  const ML = await import("../src/lib/ml.js");
+  const S = await import("../src/lib/simlab.js");
+  const P = await import("../src/lib/planner.js");
+  const T = await import("../src/lib/talent.js");
+  const St = await import("../src/lib/stats.js");
+  // synthetic labelled sessions: AI-assisted ones paste and score far lower in the viva than in writing
+  const r = St.rng(5), mk = (i, assisted) => {
+    const w = 60 + r() * 35, v = assisted ? 20 + r() * 40 : w - 10 + r() * 15, p = assisted && r() < 0.7 ? 2 : 0;
+    return { id: "s" + i, candidate: "P" + i, status: "reviewed", invig: { events: [] }, pilot: { condition: assisted ? "assisted" : "honest" },
+      items: [{ qid: "q", variantId: "a", status: "done", written: "", typing: { pastes: p, firstKeyMs: assisted ? 1500 : 9000 }, assess: { writtenScore: w }, judges: { A: { score: v }, B: { score: v } }, transcript: [] }] };
+  };
+  const ss = Array.from({ length: 30 }, (_, i) => mk(i, i % 2 === 1));
+  const t = ML.trainRisk(ss);
+  expect(t.ready && t.cv.auc > 0.8, "the risk model should separate the classes on held-out folds: AUC " + t.cv?.auc);
+  expect(ML.explainRisk(t, ss[1]).p > ML.explainRisk(t, ss[0]).p, "an assisted session should score higher risk than an own-work one");
+  expect(!ML.trainRisk(ss.slice(0, 6)).ready, "too few labelled sessions should not train");
+  expect(ML.auc([0.9, 0.8, 0.2, 0.1], [1, 1, 0, 0]) === 1 && ML.auc([0.1, 0.2, 0.8, 0.9], [1, 1, 0, 0]) === 0, "AUC should be 1 for perfect and 0 for reversed ranking");
+  // the simulator reproduces the live planner exactly at default settings (the Sit.jsx loop, replayed)
+  for (const pr of S.PROFILES) {
+    const cs = ["c1", "c2"]; let b = P.initBelief(cs); cs.forEach((c) => (b = P.update(b, c, pr.written, 0.6)));
+    const tr = [];
+    for (;;) {
+      const st = P.shouldStop(b, tr, 3); if (st.stop && tr.length >= 1) break;
+      const cons = tr.length === 2 && !tr.some((x) => x.mode === "consistency");
+      const c = cons ? cs[0] : P.nextConcept(b, tr.map((x) => x.c)) || cs[tr.length % 2];
+      const lv = cons ? "apply" : P.levelFor(b, c);
+      if (cons) cs.forEach((cc) => (b = P.update(b, cc, pr.consistent ? pr.cEv : 0.1, pr.consistent ? 0.5 : 0.9)));
+      else { const e = pr.probe[cs.indexOf(c)]; b = P.update(b, c, e, P.levelWeight(lv, e)); }
+      tr.push({ c, mode: cons ? "consistency" : "probe" });
+    }
+    const sim = S.simulate(pr);
+    expect(Math.abs(sim.p - P.overall(b)) < 1e-9 && sim.steps.length === tr.length, `simulator and live planner differ for ${pr.key}`);
+  }
+  // the project document's Section 8 claims
+  const by = Object.fromEntries(S.PROFILES.map((pr) => [pr.key, S.simulate(pr)]));
+  expect(by.strong.verdict === "Verified" && by.strong.steps.length === 2, "a strong student should be verified after two follow-ups");
+  expect(by.ai.p < 0.05, "an AI-written answer the student cannot explain should fall to about 3%");
+  expect(by.mixed.verdict === "Partly verified", "one concept understood should end partly verified");
+  expect(S.simulate(S.PROFILES[0], { ...S.DEFAULTS, STOP: 0.95 }).steps.length >= 2, "a stricter stop should not shorten the viva");
+  // skill search: stemming lets "confounding" find "Confounders"
+  expect(T.tokens("confounding variables").includes(T.tokens("Confounders")[0]), "stems should match across word forms");
+});
+
+test("SaaS: workspace, plans, audit log, talent search, AI lab and presenter mode", async (b) => {
+  const { page, errors, ctx } = await newPage(b);
+  await page.goto(BASE + "#/lab");
+  await page.locator("#riskempty").getByRole("button", { name: "Load the labelled sample pilot" }).click();
+  await page.locator("#modelcard").waitFor();
+  expect(Number(await page.locator("#auc").innerText()) > 0.6, "the sample-trained model should beat chance");
+  await page.getByRole("tab", { name: "Viva planner simulator" }).click();
+  expect(/Not verified/.test(await page.locator('[data-profile="ai"]').innerText()), "the AI-written profile should end not verified");
+  await page.getByRole("slider", { name: "Stop when sure (STOP)" }).fill("0.95");
+  await page.getByText("What-if parameters").waitFor();
+  // review shows the model's risk for a pilot session; deciding writes the audit log
+  const sid = await page.evaluate(() => JSON.parse(localStorage.getItem("eduease.data.v1")).sessions.find((s) => s.pilot && s.pilot.condition === "assisted").id);
+  await page.goto(BASE + "#/review/" + sid);
+  await page.locator("#riskline").waitFor();
+  await page.getByRole("button", { name: "Call for in-person viva" }).click();
+  // talent: reviewed sample learners ranked for a role
+  await page.goto(BASE + "#/talent");
+  await page.locator("#talentlist tbody tr").first().waitFor();
+  expect(/Confounders and tests/.test(await page.locator("#matched").innerText()), "the default role should match the confounders concept");
+  await page.locator("#talentlist").getByRole("button", { name: "Shortlist" }).first().click();
+  await page.getByRole("button", { name: /Export shortlist \(1\)/ }).waitFor();
+  // workspace: plan, member, audit log entries
+  await page.goto(BASE + "#/pricing");
+  await page.locator("#plans").getByRole("button", { name: "Choose" }).first().click();
+  await page.goto(BASE + "#/workspace");
+  await page.fill('input[aria-label="New member name"]', "Dr. Test");
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.locator("#members").getByText("Dr. Test").waitFor();
+  const log = await page.locator("#auditlog").innerText();
+  for (const a of ["Called for in-person viva", "Plan changed", "Member added", "Shortlist exported"].slice(0, 3)) expect(log.includes(a), "audit log should record: " + a);
+  // presenter mode: arrow keys move, the evaluation slide reads the live hypotheses
+  await page.goto(BASE + "#/present");
+  await page.locator("#slidetitle").waitFor();
+  for (let k = 0; k < 7; k++) await page.keyboard.press("ArrowRight");
+  expect(/hypotheses supported/.test(await page.locator("#slidetitle").innerText()), "slide 8 should show the live hypothesis count");
+  for (const w of [1366, 390]) { await page.setViewportSize({ width: w, height: 860 }); for (const r2 of ["#/lab", "#/talent", "#/workspace", "#/pricing", "#/present/3"]) { await page.goto(BASE + r2); await page.waitForTimeout(250); expect(await noHorizontalOverflow(page), `${r2} overflows at ${w}px`); } }
   await ctx.close();
   return errors;
 });

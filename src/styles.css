@@ -213,3 +213,9 @@ td .chip { max-width: 230px; }
 .page { animation: fade 0.25s ease both; }
 .recdot { width: 10px; height: 10px; border-radius: 50%; background: var(--red); display: inline-block; animation: pulse 1.2s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: 0.35; transform: scale(0.8); } }
+
+/* secondary nav items: shown on wide screens, reachable from Home and the command palette elsewhere */
+@media (max-width: 1240px) { .nav a.x { display: none; } }
+.nav a { white-space: nowrap; }
+@media (max-width: 1420px) { .nav a { padding: 8px 9px; } .kbtn .lbl:first-of-type { display: none; } }
+@media (max-width: 1240px) { .kbtn .lbl { display: none; } }
