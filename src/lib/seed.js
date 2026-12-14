@@ -2,7 +2,8 @@
 import { SAMPLE_BANK, SAMPLE_TOPIC, OFFLINE_FOLLOWUPS } from "./sample.js";
 import { db } from "./store.js";
 import { uid, code } from "./util.js";
-import { initBelief, update, overall } from "./planner.js";
+import { initBelief, update, overall, nextConcept, shouldStop, mastery } from "./planner.js";
+import { rng, normal } from "./stats.js";
 
 export function newExam({ subject, topic, level, bank, settings, setupMs, sample = false, title }) {
   return {
@@ -85,3 +86,71 @@ export function addSampleCohort() {
 }
 const vd = (s) => (s >= 70 ? "verified" : s >= 45 ? "partly" : "not_verified");
 const dimsFor = (s) => ({ understanding: s, reasoning: Math.max(0, s - 4), application: Math.max(0, s - 6), consistency: Math.min(100, s + 5), communication: Math.min(100, s + 2) });
+
+// Labelled sample pilot: 30 made-up participants who sit the written test, the AI viva and a faculty viva,
+// half told to use AI on the written answer. The AI side runs the real viva planner; the participants'
+// understanding, reply quality, faculty marks, review times and ratings are simulated with a fixed seed.
+// Shown as "Sample" everywhere. Nothing here comes from real people.
+export function addSamplePilot(n = 30) {
+  const ex = addSampleExam();
+  if (db.sessions().some((s) => s.sample && s.pilot)) return 0;
+  const rand = rng(20270113), N = (mu, sd) => normal(rand, mu, sd), cl = (x, a = 0.03, b = 0.97) => Math.max(a, Math.min(b, x));
+  const t0 = Date.now() - 1000 * 60 * 60 * 26;
+  for (let k = 0; k < n; k++) {
+    const assisted = k % 2 === 1;
+    const u = cl(N(0.6, 0.2), 0.08, 0.95); // the participant's own understanding
+    const q = ex.questions[k % ex.questions.length], variant = q.variants[Math.floor(k / ex.questions.length) % q.variants.length];
+    const wq = assisted ? cl(N(0.88, 0.05)) : cl(u + N(0.05, 0.1));
+    let belief = initBelief(q.conceptIds);
+    const traj = [{ label: "Prior", p: overall(belief) }];
+    q.conceptIds.forEach((c) => (belief = update(belief, c, wq, 0.6)));
+    traj.push({ label: "Written", p: overall(belief) });
+    const transcript = [], asked = [];
+    let stopReason = "budget";
+    for (;;) {
+      const st = shouldStop(belief, asked, 3);
+      if (st.stop && asked.length >= 1) { stopReason = st.reason; break; }
+      const cons = asked.length === 2;
+      const c = cons ? q.conceptIds[0] : nextConcept(belief, asked) || q.conceptIds[asked.length % q.conceptIds.length];
+      const e = cl(u + N(0, 0.12) - (assisted ? 0.05 : 0));
+      const consistent = !cons || !assisted || rand() > 0.55;
+      if (cons) q.conceptIds.forEach((cid) => (belief = update(belief, cid, consistent ? e : 0.1, consistent ? 0.5 : 0.9)));
+      else belief = update(belief, c, e, 1);
+      asked.push(c);
+      const p = overall(belief);
+      traj.push({ label: `Follow-up ${asked.length}`, p });
+      transcript.push({ conceptId: c, mode: cons ? "consistency" : "probe", level: "apply", question: cons ? "Restate your main conclusion in one sentence, in different words." : OFFLINE_FOLLOWUPS[c][asked.length % 2], reply: (REPLY[c] || ["Sample reply.", "Sample reply."])[e >= 0.5 ? 0 : 1], ms: Math.round(30000 + rand() * 50000), timedOut: false, judge: { evidence: +e.toFixed(2), weight: 1, consistent, note: e >= 0.5 ? "Sample: explained the step." : "Sample: could not explain the step.", quote: "" }, pAfter: p });
+    }
+    const replyMean = transcript.reduce((a, t) => a + t.judge.evidence, 0) / transcript.length;
+    const meanMastery = q.conceptIds.reduce((acc, c) => acc + mastery(belief, c), 0) / q.conceptIds.length;
+    const A = Math.round(Math.max(0, Math.min(100, 100 * (0.7 * replyMean + 0.3 * meanMastery) + N(0, 4))));
+    const B = Math.round(Math.max(0, Math.min(100, A + N(0, 6))));
+    const pastes = assisted && rand() < 0.6 ? 1 + Math.floor(rand() * 3) : 0;
+    const start = t0 + k * 1000 * 60 * 35;
+    const events = [];
+    for (let i = 0; i < pastes; i++) events.push({ t: start + 90000 + i * 30000, type: "paste", detail: "Sample" });
+    if (assisted && rand() < 0.35) events.push({ t: start + 150000, type: "tab_switch", detail: "Sample" });
+    if (assisted && rand() < 0.2) events.push({ t: start + 200000, type: "phone", detail: "Sample" });
+    if (!assisted && rand() < 0.15) events.push({ t: start + 200000, type: "looking_away", detail: "Sample" });
+    const fv = Math.round(Math.max(0, Math.min(100, 100 * u + N(0, 8))));
+    const decision = Math.abs((A + B) / 2 - fv) > 12 ? "override" : "approve";
+    const reviewMs = Math.round(Math.exp(N(Math.log(170000), 0.4)));
+    const rate = (mu) => Math.max(1, Math.min(5, Math.round(N(mu, 0.8))));
+    db.saveSession({
+      id: uid("ss_"), sample: true, examId: ex.id, candidate: `Pilot P${String(k + 1).padStart(2, "0")}`, startedAt: start, finishedAt: start + 600000, status: "reviewed",
+      items: [{
+        qid: q.id, variantId: variant.id, variantText: variant.text, written: WRITTEN[q.id] || "",
+        typing: { keys: pastes ? 30 : 300, pastes, pasteChars: pastes ? 240 : 0, firstKeyMs: pastes ? 2000 : 8000, ms: pastes ? 70000 : 250000 },
+        assess: { writtenScore: Math.round(100 * wq), summary: "Sample assessment.", perConcept: [] },
+        belief, traj, transcript,
+        judges: { A: { judge: "A", score: A, dims: dimsFor(A), verdict: vd(A), rationale: "Sample: simulated pilot mark.", quotes: [], model: "sample" }, B: { judge: "B", score: B, dims: dimsFor(B), verdict: vd(B), rationale: "Sample: simulated pilot mark.", quotes: [], model: "sample" } },
+        stopReason, status: "done",
+      }],
+      invig: { events },
+      review: { decision, finalScore: decision === "approve" ? Math.round((A + B) / 2) : fv, note: "", ms: reviewMs, at: start + 3600000, rating: { fair: rate(4), useful: rate(4.2) } },
+      survey: { fair: rate(assisted ? 3.6 : 4), useful: rate(3.9) },
+      pilot: { condition: assisted ? "assisted" : "honest", facultyViva: fv, sample: true },
+    });
+  }
+  return n;
+}

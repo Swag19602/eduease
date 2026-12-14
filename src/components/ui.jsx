@@ -18,7 +18,7 @@ export function TopBar({ route }) {
   const mode = aiMode();
   const s = getSettings();
   const r0 = route[0] || "";
-  const on = (k) => (k === r0 || (k === "exams" && ["new", "exam"].includes(r0)) || (k === "join" && r0 === "sit") || (k === "review" && r0 === "report") ? "on" : "");
+  const on = (k) => (k === r0 || (k === "exams" && ["new", "exam"].includes(r0)) || (k === "join" && r0 === "sit") || (k === "review" && ["report", "learners", "learner", "research"].includes(r0)) ? "on" : "");
   return (
     <header className="top">
       <div className="wrap">
@@ -213,3 +213,15 @@ export const typingInField = (e) => {
   const el = e.target;
   return el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName));
 };
+
+/* two optional ratings for the pilot (hypothesis H4); they never affect the mark */
+export function Rating({ label, value, onPick, name }) {
+  return (
+    <div role="radiogroup" aria-label={label} className="spread" style={{ gap: 10 }}>
+      <span className="small">{label}</span>
+      <span className="row" style={{ gap: 4 }}>
+        {[1, 2, 3, 4, 5].map((v) => <button key={v} type="button" role="radio" aria-checked={value === v} name={name} className={"chip " + (value === v ? "n" : "")} style={{ border: 0, cursor: "pointer", minWidth: 34, justifyContent: "center", font: "600 13px var(--mono)" }} onClick={() => onPick(v)}>{v}</button>)}
+      </span>
+    </div>
+  );
+}

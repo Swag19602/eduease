@@ -484,6 +484,113 @@ test("viva: answer by voice, marked as spoken and not as inserted text", async (
 });
 
 /* ---------------- main ---------------- */
+test("layers maths: IRT fit, adaptive pick, kappa, learner model and pilot hypotheses", async () => {
+  const R = await import("../src/lib/irt.js");
+  const S = await import("../src/lib/stats.js");
+  const L = await import("../src/lib/learner.js");
+  const H = await import("../src/lib/research.js");
+  const P = await import("../src/lib/planner.js");
+  // IRT: simulated cohort, the fitted difficulties come back in the right order
+  const r = S.rng(3), bs = [-1.5, -0.5, 0.5, 1.5], th = Array.from({ length: 40 }, () => S.normal(r));
+  const resp = [];
+  th.forEach((t, i) => bs.forEach((b, j) => resp.push({ student: "s" + i, item: "i" + j, x: Math.min(1, Math.max(0, R.pCorrect(t, { a: 1.2, b }) + S.normal(r, 0, 0.1))) })));
+  const f = R.fit2PL(resp);
+  const fb = bs.map((_, j) => f.items["i" + j].b);
+  expect(fb.every((b, j) => !j || b > fb[j - 1]), "fitted difficulties should keep their order: " + fb);
+  expect(S.pearson(th, th.map((_, i) => f.theta["s" + i])) > 0.9, "fitted abilities should track the true ones");
+  expect(R.eapTheta([{ item: "i3", x: 0.9 }], f.items).theta > R.eapTheta([{ item: "i0", x: 0.3 }], f.items).theta, "a strong mark on a hard item should mean higher ability");
+  // adaptive pick: a strong student gets the harder remaining question
+  const ex = { id: "e", questions: [{ id: "q1", variants: [{ id: "a", text: "1" }] }, { id: "easy", variants: [{ id: "a", text: "e" }] }, { id: "hard", variants: [{ id: "a", text: "h" }] }], calibration: { items: { "q1.a": { a: 1, b: 0 }, "easy.a": { a: 1.2, b: -2 }, "hard.a": { a: 1.2, b: 2 } } } };
+  const judged = (sc) => ({ qid: "q1", variantId: "a", status: "done", judges: { A: { score: sc }, B: { score: sc } } });
+  expect(R.nextItem(ex, { items: [judged(97)] }).qid === "hard", "a strong first answer should lead to the hard question");
+  expect(R.nextItem(ex, { items: [judged(5)] }).qid === "easy", "a weak first answer should lead to the easy question");
+  // weighted kappa: perfect agreement is 1, full reversal is negative
+  expect(S.weightedKappa([0, 1, 2, 2], [0, 1, 2, 2]).kappa === 1, "perfect agreement should give kappa 1");
+  expect(S.weightedKappa([0, 0, 2, 2], [2, 2, 0, 0]).kappa < 0, "reversed bands should give a negative kappa");
+  // learner model: two sessions on the same concept pool, the newer one counts more
+  let good = P.update(P.initBelief(["c"]), "c", 0.95, 2), bad = P.update(P.initBelief(["c"]), "c", 0.05, 2);
+  const mk = (t, belief) => ({ id: "s" + t, examId: "e", candidate: "Asha  K", startedAt: t, status: "reviewed", items: [{ qid: "q1", variantId: "a", belief, status: "done" }], invig: { events: [] } });
+  const d = { exams: [{ id: "e", code: "EDU-X", concepts: [{ id: "c", name: "Idea", description: "the idea" }], questions: ex.questions }], sessions: [mk(1, bad), mk(2, good)] };
+  const lm = L.learnerModel(L.learnerKey("asha k"), d);
+  expect(lm.sessions.length === 2 && lm.map[0].m > 0.5, "the newer strong session should outweigh the older weak one: " + JSON.stringify(lm.map[0]));
+  // hypotheses: tiny data is "pending", never a verdict
+  const hs = H.hypotheses([]);
+  expect(hs.length === 5 && hs.every((h) => h.status === "pending"), "no data should leave every hypothesis pending");
+});
+
+test("adaptive exam, survey, calibration, learner model and pilot study pages", async (b) => {
+  const { page, errors, ctx } = await newPage(b);
+  await setupExam(page);
+  await page.getByRole("radiogroup", { name: "Questions per student" }).getByRole("radio", { name: "2" }).click();
+  await page.getByText("Adaptive: after the first question").waitFor();
+  await page.getByRole("button", { name: "Start a student session here" }).click();
+  await page.fill("#nm", "Adaptive Student");
+  await page.check('input[type="checkbox"]');
+  await page.getByRole("button", { name: "Start exam" }).click();
+  const written = "The rise is 25 percent because the change of 10,000 is divided by the starting value of 40,000. The fall is 20 percent because the same change is divided by the larger base. Opportunity cost and sunk cost matter here.";
+  let writes = 0;
+  for (let i = 0; i < 14; i++) {
+    const w = page.locator('textarea[aria-label="Your written answer"]'), box = page.locator('textarea[aria-label="Your reply"]'), done = page.getByText("Your answers are with the examiner");
+    await Promise.race([w.waitFor({ timeout: 30000 }), box.waitFor({ timeout: 30000 }), done.waitFor({ timeout: 30000 })]).catch(() => {});
+    if (await done.isVisible().catch(() => false)) break;
+    if (await w.isVisible().catch(() => false)) {
+      writes++;
+      if (writes === 2) { await page.locator("#adaptivechip").waitFor(); expect(/Question 2 of 2/.test(await page.locator("p.small.muted").first().innerText()), "the header should say question 2 of 2"); }
+      await w.fill(written);
+      await page.getByRole("button", { name: "Submit answer" }).click();
+      await w.waitFor({ state: "detached", timeout: 10000 }).catch(() => {});
+      continue;
+    }
+    await box.click();
+    await page.keyboard.type("I divide the change by the original value; the base is different after the rise, so the fall is a smaller percentage.");
+    await page.getByRole("button", { name: "Send reply" }).click();
+    await box.waitFor({ state: "detached", timeout: 10000 }).catch(() => {});
+  }
+  expect(writes === 2, "expected two written answers in an adaptive two-question exam, got " + writes);
+  // the student survey
+  await page.locator("#survey").getByRole("radio", { name: "4" }).first().click();
+  await page.locator("#survey").getByRole("radiogroup").nth(1).getByRole("radio", { name: "5" }).click();
+  await page.getByText("Thank you. Saved.").waitFor();
+  // review: both questions, the adaptive reason, pilot fields
+  await page.getByRole("button", { name: "Open the examiner's review" }).click();
+  await page.getByRole("heading", { name: "Adaptive Student" }).waitFor();
+  await page.getByRole("button", { name: /Q2 · .*adaptive/ }).click();
+  await page.getByText(/Chosen by adaptive testing\. Ability estimate/).waitFor();
+  await page.getByRole("button", { name: /Pilot study fields/ }).click();
+  await page.selectOption('select[aria-label="Pilot condition"]', "honest");
+  await page.fill('input[aria-label="Faculty viva mark"]', "72");
+  await page.getByRole("radiogroup", { name: "The AI evidence was fair to this student." }).getByRole("radio", { name: "4" }).click();
+  await page.getByRole("button", { name: "Approve verified mark" }).click();
+  await page.getByText(/Saved\. Final mark/).waitFor();
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("eduease.data.v1")).sessions.find((s) => s.candidate === "Adaptive Student"));
+  expect(saved.items.length === 2 && saved.items[1].pick && saved.survey.fair === 4 && saved.survey.useful === 5, "session should keep two items, the adaptive pick and the survey");
+  expect(saved.pilot.facultyViva === 72 && saved.review.rating.fair === 4 && saved.review.decision === "approve", "the decision should keep the pilot fields and faculty rating: " + JSON.stringify(saved.review));
+  // learner profile from the review link
+  await page.locator("#learnerlink").click();
+  await page.locator("#masterymap").waitFor();
+  await page.getByRole("heading", { name: /Adaptive Student/ }).waitFor();
+  expect(/[+-]\d\.\d\d/.test(await page.locator("#theta").innerText()), "the profile should show an IRT ability");
+  // pilot study with the labelled sample: every hypothesis gets a verdict, the sample is labelled
+  await page.goto(BASE + "#/research");
+  await page.locator("#loadpilot").click();
+  await page.getByText("are simulated participants, not real people").waitFor();
+  const st = await page.locator("[data-status]").evaluateAll((els) => els.map((e) => e.dataset.status));
+  expect(st.length === 5 && st.every((x) => x !== "pending"), "with 30 sample participants every hypothesis should be decided: " + st);
+  // calibration on the sample exam, then a calibrated suggestion in review
+  const exId = await page.evaluate(() => JSON.parse(localStorage.getItem("eduease.data.v1")).exams.find((e) => e.sample).id);
+  await page.goto(BASE + "#/exam/" + exId);
+  await page.locator("#applycal").click();
+  await page.getByText(/In use: calibrated/).waitFor();
+  const cal = await page.evaluate(() => JSON.parse(localStorage.getItem("eduease.data.v1")).exams.find((e) => e.sample).calibration);
+  expect(Object.keys(cal.items).length >= 3 && cal.marking.n >= 10, "calibration should fit items and a marking offset");
+  const sid = await page.evaluate(() => JSON.parse(localStorage.getItem("eduease.data.v1")).sessions.find((s) => s.sample && s.pilot).id);
+  await page.goto(BASE + "#/review/" + sid);
+  await page.locator("#calsuggest").waitFor();
+  for (const w of [1366, 390]) { await page.setViewportSize({ width: w, height: 860 }); for (const r of ["#/research", "#/learners"]) { await page.goto(BASE + r); await page.waitForTimeout(200); expect(await noHorizontalOverflow(page), `${r} overflows at ${w}px`); } }
+  await ctx.close();
+  return errors;
+});
+
 const fakeArgs = (video) => ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", ...(video ? ["--use-file-for-fake-video-capture=" + video] : [])];
 let failed = 0;
 for (const t of tests) {

@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import CameraPanel from "../components/CameraPanel.jsx";
-import { ConfidenceChart, ErrorBox, Meter, ModeNote, Spinner, Timer } from "../components/ui.jsx";
+import { ConfidenceChart, ErrorBox, Meter, ModeNote, Spinner, Timer, Rating } from "../components/ui.jsx";
 import { assessWritten, finalJudge, judgeReply, nextFollowUp, shortQuote } from "../lib/ai.js";
-import { initBelief, update, overall, conceptP, nextConcept, planScores, shouldStop, verdict, levelFor, levelWeight, replyTrust, LEVELS, STOP } from "../lib/planner.js";
+import { PRIOR, update, overall, conceptP, nextConcept, planScores, shouldStop, verdict, levelFor, levelWeight, replyTrust, LEVELS, STOP } from "../lib/planner.js";
 import { db, getSettings, setSettings, useDB } from "../lib/store.js";
 import { sessionMetrics } from "../lib/metrics.js";
 import { summarise, EVENT_LABEL, PAGE_EVENTS } from "../lib/invigilator.js";
 import { go } from "../lib/util.js";
+import { nextItem } from "../lib/irt.js";
 
 const WRITTEN_WEIGHT = 0.6; // a written answer could be AI-written, so it counts for less than the viva
 
@@ -114,10 +115,13 @@ function Runner({ s, ex }) {
       if (it.status === "assessing") {
         setBusy("Reading your answer…");
         const a = await assessWritten({ question: q, variantText: it.variantText, answer: it.written, concepts: ex.concepts });
-        let b = initBelief(q.conceptIds);
+        // the starting belief per concept comes from the last applied cohort calibration, if any
+        const pri = ex.calibration?.conceptPriors || {};
+        const start = Object.fromEntries(q.conceptIds.map((c) => [c, pri[c] ? { a: pri[c].a, b: pri[c].b } : { ...PRIOR }]));
+        let b = start;
         const prior = overall(b);
         a.perConcept.forEach((p) => (b = update(b, p.conceptId, p.evidence, p.weight * WRITTEN_WEIGHT)));
-        patchItem((x) => ({ ...x, assess: a, belief: b, traj: [{ label: "Prior", p: prior }, { label: "Written", p: overall(b) }], transcript: [], status: "viva" }));
+        patchItem((x) => ({ ...x, assess: a, belief: b, traj: [{ label: "Prior", p: prior }, { label: "Written", p: overall(b) }], transcript: [], prior: start, status: "viva" }));
       } else if (it.status === "viva") {
         const tr = it.transcript || [];
         const last = tr[tr.length - 1];
@@ -161,6 +165,8 @@ function Runner({ s, ex }) {
         const [A, B] = await Promise.all([finalJudge({ ...args, judge: "A" }), finalJudge({ ...args, judge: "B" })]);
         db.patchSession(s.id, (x) => {
           x.items[idx] = { ...x.items[idx], judges: { A, B }, status: "done" };
+          // adaptive testing: pick the next question from what this answer showed about the student
+          if (x.plan?.adaptive && x.items.length < x.plan.total) { const nx = nextItem(ex, x, db.sessions()); if (nx) { x.items.push(nx); return x; } }
           if (x.items.every((i) => i.status === "done")) { x.status = "awaiting_review"; x.finishedAt = Date.now(); }
           return x;
         });
@@ -178,7 +184,7 @@ function Runner({ s, ex }) {
     <div className="wrap section" style={{ paddingTop: 24 }}>
       <div className="spread" style={{ marginBottom: 14 }}>
         <div>
-          <p className="small muted">{ex.title} · {s.candidate}{s.items.length > 1 ? ` · Question ${idx + 1} of ${s.items.length}` : ""}</p>
+          <p className="small muted">{ex.title} · {s.candidate}{(s.plan?.total || s.items.length) > 1 ? ` · Question ${idx + 1} of ${s.plan?.total || s.items.length}` : ""}</p>
           <h3 style={{ marginTop: 2 }}>{item.status === "write" ? "Written answer" : item.status === "done" ? "Done" : "Viva"}</h3>
         </div>
         <Progress item={item} max={ex.settings.followupsMax} />
@@ -190,6 +196,7 @@ function Runner({ s, ex }) {
             <div className="row" style={{ gap: 6 }}>
               {concepts.map((c) => <span key={c.id} className="chip">{c.name}</span>)}
               <span className="chip a">Your version: {item.variantId.toUpperCase()}</span>
+              {item.pick && <span className="chip n" title={item.pick.why} id="adaptivechip">Chosen for you</span>}
             </div>
             <p style={{ marginTop: 12, fontSize: 17.5, lineHeight: 1.6 }}>{item.variantText}</p>
           </div>
@@ -453,10 +460,27 @@ function Result({ s, ex }) {
         <h3>How confidence changed during the viva</h3>
         <div style={{ marginTop: 10 }}><ConfidenceChart points={item?.traj || []} height={240} /></div>
       </div>
+      <Survey s={s} />
       <div className="row" style={{ marginTop: 20, justifyContent: "center" }}>
         <button className="btn primary lg" onClick={() => go("review/" + s.id)}>Open the examiner's review</button>
         <button className="btn ghost lg" onClick={() => go("join/" + ex.code)}>Next student</button>
       </div>
+    </div>
+  );
+}
+
+function Survey({ s }) {
+  const sv = s.survey || {};
+  const set = (k, v) => db.patchSession(s.id, (x) => { x.survey = { ...(x.survey || {}), [k]: v, at: Date.now() }; return x; });
+  return (
+    <div className="card pad" style={{ marginTop: 18 }} id="survey">
+      <h3>Two quick questions</h3>
+      <p className="small muted" style={{ marginTop: 4 }}>Optional and anonymous to the marking: your answers never change your mark. 1 is strongly disagree, 5 is strongly agree.</p>
+      <div className="stack" style={{ marginTop: 12, gap: 10 }}>
+        <Rating label="The follow-up questions were a fair test of my understanding." value={sv.fair} onPick={(v) => set("fair", v)} name="fair" />
+        <Rating label="This format was useful for showing what I know." value={sv.useful} onPick={(v) => set("useful", v)} name="useful" />
+      </div>
+      {sv.fair && sv.useful && <p className="small" style={{ marginTop: 10, color: "#1F7A57" }}>Thank you. Saved.</p>}
     </div>
   );
 }

@@ -12,6 +12,8 @@ import Join from "./pages/Join.jsx";
 import Sit from "./pages/Sit.jsx";
 import Review from "./pages/Review.jsx";
 import Settings from "./pages/Settings.jsx";
+import Learners from "./pages/Learners.jsx";
+import Research from "./pages/Research.jsx";
 import { useRoute } from "./lib/util.js";
 
 function App() {
@@ -27,6 +29,8 @@ function App() {
   else if (a === "review") page = b === "exam" ? <Review examId={c} /> : b === "insights" ? <Review view="insights" /> : <Review sessionId={b} />;
   else if (a === "report") page = <Report id={b} />;
   else if (a === "settings") page = <Settings />;
+  else if (a === "learners" || a === "learner") page = <Learners id={a === "learner" ? b : null} />;
+  else if (a === "research") page = <Research />;
   else page = <Home />;
   return (
     <>

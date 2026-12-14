@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ConfidenceChart, Meter, toast, typingInField } from "../components/ui.jsx";
+import { ConfidenceChart, Meter, Rating, toast, typingInField } from "../components/ui.jsx";
 import Insights from "../components/Insights.jsx";
 import { db, useDB } from "../lib/store.js";
 import { sessionMetrics, statusChip } from "../lib/metrics.js";
 import { addSampleCohort } from "../lib/seed.js";
+import { learnerHref } from "../lib/learner.js";
+import { CONDITIONS } from "../lib/research.js";
+
 import { conceptP, verdict } from "../lib/planner.js";
 import { EVENT_LABEL, EVENT_SEVERITY } from "../lib/invigilator.js";
 import { avg, download, fmtMin, fmtMs, fmtTime, go, useNow } from "../lib/util.js";
@@ -79,10 +82,7 @@ export default function Review({ examId, sessionId, view = "students" }) {
         </div>
       </div>
       <div className="spread" style={{ marginTop: 18 }}>
-        <div className="seg" role="tablist" aria-label="Review view">
-          <button role="tab" aria-selected={view === "students"} className={view === "students" ? "on" : ""} onClick={() => go("review")}>Students</button>
-          <button role="tab" aria-selected={view === "insights"} className={view === "insights" ? "on" : ""} onClick={() => go("review/insights")}>Cohort insights</button>
-        </div>
+        <ReviewTabs view={view} />
         {view === "students" && queue.length > 0 && <button className="btn amber sm" onClick={() => go("review/" + queue[0].s.id)} id="nextreview">Review next ({queue.length} waiting)</button>}
       </div>
 
@@ -147,6 +147,15 @@ export default function Review({ examId, sessionId, view = "students" }) {
   );
 }
 
+export function ReviewTabs({ view }) {
+  const tabs = [["students", "Students", "review"], ["insights", "Cohort insights", "review/insights"], ["learners", "Learners", "learners"], ["pilot", "Pilot study", "research"]];
+  return (
+    <div className="seg" role="tablist" aria-label="Review view" style={{ overflowX: "auto", maxWidth: "100%" }}>
+      {tabs.map(([k, l, path]) => <button key={k} role="tab" aria-selected={view === k} className={view === k ? "on" : ""} onClick={() => go(path)}>{l}</button>)}
+    </div>
+  );
+}
+
 function ShortcutHelp({ onClose }) {
   const keys = [["j or ↓", "Next student"], ["k or ↑", "Previous student"], ["1 to 4", "Evidence, Transcript, Integrity, Judges"], ["a", "Approve the verified mark"], ["v", "Call for an in-person viva"], ["n", "Next student waiting for review"], ["p", "Print the evidence report"], ["Esc", "Close"], ["Ctrl or Cmd + K", "Search anything"]];
   return (
@@ -165,8 +174,10 @@ function Detail({ row, next }) {
   const [tab, setTab] = useState("evidence");
   const opened = useRef(Date.now());
   const now = useNow(true, 1000);
-  const it = s.items[0] || {};
+  const [ii, setII] = useState(0);
+  const it = s.items[ii] || s.items[0] || {};
   const q = ex?.questions.find((x) => x.id === it.qid);
+  const bias = ex?.calibration?.marking?.n >= 3 ? ex.calibration.marking.bias : null;
   const concepts = (q?.conceptIds || []).map((id) => ex.concepts.find((c) => c.id === id)).filter(Boolean);
   const [score, setScore] = useState(String(s.review?.finalScore ?? (m.verified != null ? Math.round(m.verified) : "")));
   const [note, setNote] = useState(s.review?.note || "");
@@ -176,7 +187,7 @@ function Detail({ row, next }) {
     const ms = (s.review?.ms || 0) + (Date.now() - opened.current);
     opened.current = Date.now();
     const finalScore = decision === "viva" ? null : decision === "approve" ? (m.verified != null ? Math.round(m.verified) : null) : Math.max(0, Math.min(100, Math.round(Number(score) || 0)));
-    db.patchSession(s.id, (x) => { x.review = { decision, finalScore, note, ms, at: Date.now() }; x.status = "reviewed"; return x; });
+    db.patchSession(s.id, (x) => { x.review = { ...(x.review || {}), decision, finalScore, note, ms, at: Date.now() }; x.status = "reviewed"; return x; });
     const msg = decision === "viva" ? "Marked for an in-person viva." : `Saved. Final mark ${finalScore}.`;
     setSaved(msg);
     if (advance && next) { toast(`${msg.replace(/\.$/, "")} for ${s.candidate}. Next: ${next.s.candidate}.`); go("review/" + next.s.id); }
@@ -205,7 +216,7 @@ function Detail({ row, next }) {
         <div className="spread">
           <div>
             <h3>{s.candidate} {s.sample && <span className="sample-tag">Sample</span>}</h3>
-            <p className="tiny muted" style={{ marginTop: 2 }}>{ex?.code} · {q?.title} · version {it.variantId?.toUpperCase()}</p>
+            <p className="tiny muted" style={{ marginTop: 2 }}>{ex?.code} · {q?.title} · version {it.variantId?.toUpperCase()} · <a href={learnerHref(s.candidate)} id="learnerlink">Learner profile</a></p>
           </div>
           <div className="row" style={{ gap: 4 }}>
             <a className="btn quiet sm" href={"#/report/" + s.id} title="Printable evidence report (p)">Report</a>
@@ -217,6 +228,13 @@ function Detail({ row, next }) {
           <Stat k="Verified" v={r0(m.verified)} strong />
           <Stat k="Confidence" v={m.confidence != null ? Math.round(m.confidence * 100) + "%" : "–"} />
         </div>
+        {s.items.length > 1 && (
+          <div className="row" style={{ gap: 4, marginTop: 12 }} role="group" aria-label="Question">
+            {s.items.map((x, i) => <button key={i} className={"chip " + (i === ii ? "n" : "")} style={{ border: 0, cursor: "pointer", font: "600 12.5px var(--body)" }} aria-pressed={i === ii} onClick={() => setII(i)}>Q{i + 1} · {x.qid.toUpperCase()}{x.variantId.toUpperCase()}{x.pick ? " · adaptive" : ""}</button>)}
+          </div>
+        )}
+        {it.pick && <p className="tiny muted" style={{ marginTop: 6 }}>Chosen by adaptive testing. {it.pick.why}</p>}
+        {bias != null && m.verified != null && <p className="tiny" style={{ marginTop: 8, color: "#1E2761" }} id="calsuggest">Calibrated suggestion: <b className="num">{Math.max(0, Math.min(100, Math.round(m.verified + bias)))}</b> (verified {Math.round(m.verified)}, your cohort's faculty offset {bias > 0 ? "+" : ""}{bias}).</p>}
         {m.flags.length > 0 && <div className="row" style={{ gap: 6, marginTop: 12 }}>{m.flags.map((f) => <span key={f.key} className={"chip " + f.tone}>{f.text}</span>)}</div>}
         <div className="seg" style={{ marginTop: 16 }} role="tablist">
           {[["evidence", "Evidence"], ["transcript", "Transcript"], ["integrity", "Integrity"], ["judges", "Judges"]].map(([k2, l]) => <button key={k2} role="tab" aria-selected={tab === k2} className={tab === k2 ? "on" : ""} onClick={() => setTab(k2)}>{l}</button>)}
@@ -259,7 +277,7 @@ function Detail({ row, next }) {
           <h4>Your decision</h4>
           <span className="tiny muted">Review time <span className="num">{fmtMs((s.review?.ms || 0) + (now - opened.current))}</span></span>
         </div>
-        {s.review && <p className="tiny" style={{ marginTop: 6, color: "#1F7A57" }}>Last decision: {s.review.decision === "viva" ? "in-person viva" : `final mark ${s.review.finalScore}`}{s.review.note ? ` · “${s.review.note}”` : ""}</p>}
+        {s.review?.decision && <p className="tiny" style={{ marginTop: 6, color: "#1F7A57" }}>Last decision: {s.review.decision === "viva" ? "in-person viva" : `final mark ${s.review.finalScore}`}{s.review.note ? ` · “${s.review.note}”` : ""}</p>}
         <div style={{ display: "grid", gridTemplateColumns: "110px minmax(0,1fr)", gap: 10, marginTop: 12 }}>
           <input type="number" min="0" max="100" value={score} onChange={(e) => setScore(e.target.value)} aria-label="Final mark" style={{ fontFamily: "var(--mono)" }} />
           <input type="text" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note for the record (optional)" aria-label="Note" />
@@ -270,6 +288,7 @@ function Detail({ row, next }) {
           <button className="btn ghost" onClick={() => decide("viva")}>Call for in-person viva</button>
         </div>
         {saved && <p className="small" style={{ marginTop: 10, color: "#1F7A57" }}>{saved}</p>}
+        <Pilot s={s} />
         <label className="row tiny muted" style={{ marginTop: 10, gap: 8, cursor: "pointer" }}>
           <input type="checkbox" checked={advance} onChange={(e) => { setAdvance(e.target.checked); try { localStorage.setItem("eduease.review.advance", e.target.checked ? "1" : "0"); } catch {} }} />
           After deciding, open the next student waiting for review{next ? ` (${next.s.candidate})` : ""}
@@ -337,6 +356,38 @@ function Judges({ it }) {
           {(j.quotes || []).filter(Boolean).map((qq, i) => <p key={i} className="small" style={{ marginTop: 6, fontStyle: "italic" }}>“{qq}”</p>)}
         </div>
       ))}
+    </div>
+  );
+}
+
+/* pilot study fields: the gold-standard faculty viva, the study condition and faculty ratings */
+function Pilot({ s }) {
+  const [open, setOpen] = useState(!!s.pilot);
+  const p = s.pilot || {};
+  const set = (patch) => db.patchSession(s.id, (x) => { x.pilot = { ...(x.pilot || {}), ...patch }; return x; });
+  const rate = (k, v) => db.patchSession(s.id, (x) => { x.review = { ...(x.review || {}), rating: { ...(x.review?.rating || {}), [k]: v } }; return x; });
+  return (
+    <div style={{ marginTop: 14, borderTop: "1px dashed #CBD2E1", paddingTop: 12 }} id="pilotbox">
+      <button className="btn quiet sm" onClick={() => setOpen(!open)} aria-expanded={open} style={{ paddingLeft: 0 }}>{open ? "▾" : "▸"} Pilot study fields</button>
+      {open && (
+        <div className="stack" style={{ marginTop: 8, gap: 10 }}>
+          <p className="tiny muted">For the planned pilot: written test, then AI viva, then a faculty viva. The faculty viva mark is recorded separately and never changes the final mark.</p>
+          <div className="grid2" style={{ gap: 10 }}>
+            <label className="small">Condition
+              <select value={p.condition || ""} onChange={(e) => set({ condition: e.target.value || null })} aria-label="Pilot condition" style={{ marginTop: 4 }}>
+                <option value="">Not in the pilot</option>
+                {Object.entries(CONDITIONS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              </select>
+            </label>
+            <label className="small">Faculty viva mark (0 to 100)
+              <input type="number" min="0" max="100" value={p.facultyViva ?? ""} onChange={(e) => set({ facultyViva: e.target.value === "" ? null : Math.max(0, Math.min(100, Number(e.target.value))) })} aria-label="Faculty viva mark" style={{ marginTop: 4, fontFamily: "var(--mono)" }} />
+            </label>
+          </div>
+          <Rating label="The AI evidence was fair to this student." value={s.review?.rating?.fair} onPick={(v) => rate("fair", v)} name="ffair" />
+          <Rating label="The AI evidence was useful for my decision." value={s.review?.rating?.useful} onPick={(v) => rate("useful", v)} name="fuseful" />
+          <a className="tiny" href="#/research">Open the pilot study results</a>
+        </div>
+      )}
     </div>
   );
 }

@@ -63,16 +63,24 @@ src/lib/store.js          localStorage data, settings, key; useDB() hook; Broadc
 src/lib/seed.js           newExam(), sample exam, labelled sample cohort for the dashboard
 src/lib/sample.js         built-in Business Statistics bank and offline follow-ups
 src/lib/metrics.js        per-session written/verified scores, flags
+src/lib/irt.js            L2 adaptive testing: 2PL IRT fit, ability (EAP), next item by information; cohort calibration
+src/lib/learner.js        L6 learner model: mastery map per student across sessions, study plan
+src/lib/research.js       pilot study: hypotheses H1 to H5 (weighted kappa, correlations, flag rates, ratings, review time)
+src/lib/stats.js          seeded random numbers, kappa, Pearson r, bootstrap
 src/pages/Setup.jsx       exam wizard (topic, generate, review, publish; measures setup time)
 src/pages/ExamDetail.jsx  bank editor, join code, QR, start session
 src/pages/Join.jsx        code entry, consent, camera check
 src/pages/Sit.jsx         written answer, viva state machine (write, assessing, viva, judging, final, done), examiner view, result
 src/pages/Review.jsx      faculty dashboard, detail tabs, decision and review timer, CSV export
 src/pages/Settings.jsx    Gemini key and model, invigilator self-test, demo toggles, data tools
+src/pages/Learners.jsx    #/learners and #/learner/:name, mastery map and study plan
+src/pages/Research.jsx    #/research, the pilot study page; sample pilot from addSamplePilot() in seed.js (labelled Sample)
+src/components/Calibration.jsx  cohort calibration panel on the exam page
 tests/e2e.mjs             end-to-end suite (plain Playwright, no test framework)
 ```
 
 Common tweaks:
+- Adaptive testing: `perStudent` on the exam (2 or 3 makes later questions adaptive); calibration is applied by the teacher on the exam page.
 - Viva length or strictness: `planner.js` (`STOP`, `K`, `THRESH`), and `followupsMax` defaults in `seed.js` and `Setup.jsx`.
 - Default Gemini models: `MODELS` in `Settings.jsx` and defaults in `store.js`. "Test connection" picks the first model the key can use.
 - Detection sensitivity: thresholds in `invigilator.js` (`minDetectionConfidence`, `scoreThreshold`, the hold times in `faceStep`).

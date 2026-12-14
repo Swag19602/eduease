@@ -1,5 +1,6 @@
 import { useState } from "react";
 import BankEditor from "../components/BankEditor.jsx";
+import Calibration from "../components/Calibration.jsx";
 import { Confirm, QR } from "../components/ui.jsx";
 import { db, useDB } from "../lib/store.js";
 import { fmtMs, go } from "../lib/util.js";
@@ -35,6 +36,7 @@ export default function ExamDetail({ id, published }) {
           <div style={{ marginTop: 20 }}>
             <BankEditor exam={ex} onChange={(x) => db.saveExam(x)} />
           </div>
+          <Calibration ex={ex} sessions={d.sessions} />
         </div>
         <aside className="stack" style={{ position: "sticky", top: 84 }}>
           <div className="card pad">
@@ -43,6 +45,13 @@ export default function ExamDetail({ id, published }) {
             <div style={{ marginTop: 12, display: "grid", placeItems: "center", background: "#F5F6FA", borderRadius: 12, padding: 14 }}><QR text={link} size={170} /></div>
             <p className="tiny muted" style={{ marginTop: 10 }}>In this prototype, exams and results stay on the device that created them. A phone that scans this gets the sample exam.</p>
             <button className="btn ghost sm" style={{ marginTop: 10, width: "100%" }} onClick={copy}>{copied ? "Link copied" : "Copy student link"}</button>
+          </div>
+          <div className="card pad">
+            <span className="label">Questions per student</span>
+            <div className="seg" role="radiogroup" aria-label="Questions per student" id="perstudent">
+              {[1, 2, 3].filter((n) => n <= ex.questions.length).map((n) => <button key={n} role="radio" aria-checked={(ex.settings.perStudent || 1) === n} className={(ex.settings.perStudent || 1) === n ? "on" : ""} onClick={() => db.saveExam({ ...ex, settings: { ...ex.settings, perStudent: n } })}>{n}</button>)}
+            </div>
+            <p className="tiny muted" style={{ marginTop: 8 }}>{(ex.settings.perStudent || 1) > 1 ? "Adaptive: after the first question, each next one is picked by IRT to suit what the student has shown so far." : "One question per student, with its own viva."}</p>
           </div>
           <button className="btn primary lg" style={{ width: "100%" }} onClick={() => go("join/" + ex.code)}>Start a student session here</button>
           <a className="btn ghost" style={{ width: "100%" }} href={"#/review/exam/" + ex.id}>Review {sessions.length} session{sessions.length === 1 ? "" : "s"}</a>

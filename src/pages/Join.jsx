@@ -72,13 +72,15 @@ function Lobby({ ex }) {
     for (let v = 0; v < maxV; v++) ex.questions.forEach((q) => { if (q.variants[v]) combos.push([q, q.variants[v]]); });
     const per = Math.max(1, Math.min(ex.settings.perStudent || 1, ex.questions.length));
     const items = [];
-    for (let i = 0; i < per; i++) {
+    // adaptive testing: the first question by rotation, each later one chosen from the answers so far
+    const adaptive = per > 1 && ex.settings.adaptive !== false;
+    for (let i = 0; i < (adaptive ? 1 : per); i++) {
       const [q, v] = combos[(n * per + i) % combos.length];
       items.push({ qid: q.id, variantId: v.id, variantText: v.text, status: "write" });
     }
     const s = {
       id: uid("ss_"), examId: ex.id, candidate: name.trim() || `Candidate ${String(n + 1).padStart(3, "0")}`,
-      startedAt: Date.now(), status: "in_progress", items, invig: { events: [], camera: inv ? cam.status : "off" }, review: null,
+      startedAt: Date.now(), status: "in_progress", items, plan: { total: per, adaptive }, invig: { events: [], camera: inv ? cam.status : "off" }, review: null,
     };
     db.saveSession(s);
     go("sit/" + s.id);
